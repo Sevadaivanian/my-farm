@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#7dbb67"><title>Моя ферма</title><script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+:root{
+ --ink:#243b2b;--green:#315f3d;--leaf:#6d9e50;--mint:#d9edb9;
+ --cream:#fff4cf;--gold:#f2c95e;--soil:#855334;--soil2:#a96d43;
+ --line:#263f2b;--shadow:#1e3526
+}
+*{box-sizing:border-box}
+body{margin:0;background:#b9d99b;color:var(--ink);font-family:ui-monospace,"Courier New",monospace}
+.app{max-width:560px;min-height:100vh;margin:auto;padding:14px 14px 26px;
+ background:linear-gradient(180deg,#9dcc79 0 210px,#d8edb9 210px 100%);
+ overflow:hidden}
+.top{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:5px 2px 12px}
+h1{font-size:clamp(20px,5vw,27px);line-height:1.1;margin:0;font-weight:1000;letter-spacing:-1px;text-shadow:2px 2px #eff8d9}
+.coins{background:var(--cream);border:3px solid var(--line);box-shadow:4px 4px 0 #65834e;
+ padding:9px 12px;border-radius:4px;font-weight:1000;white-space:nowrap}
+.level{background:#f4f9df;border:3px solid var(--line);box-shadow:3px 3px 0 #65834e;
+ padding:10px 12px;margin:3px 0 14px;font-size:13px;font-weight:900}
+.scene{position:relative;border:4px solid #263f2b;border-radius:8px;padding:220px 12px 14px;
+ background:#78b94f url("farm_landscape.png") center top/100% 210px no-repeat;
+ box-shadow:5px 5px 0 #638b50;overflow:hidden}
+.scene:before{content:"";position:absolute;left:-8px;right:-8px;bottom:20px;height:9px;background:#5d944e;opacity:.5}
+.scene-head{display:none}
+.weather{font-size:24px;letter-spacing:5px}
+.plots{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:11px;position:relative;padding-top:4px}
+.plot{min-height:145px;background:repeating-linear-gradient(0deg,#895536 0 13px,#98613b 13px 26px);
+ border:4px solid #4d3828;outline:2px solid #d39a5c;outline-offset:-7px;
+ color:#fff4d2;display:flex;flex-direction:column;align-items:center;justify-content:center;
+ gap:7px;padding:13px 7px;text-align:center;box-shadow:inset 0 -7px 0 #70452e}
+.crop{font-size:39px;line-height:1.15;filter:drop-shadow(2px 3px 0 #553a2b)}
+.plot b{font-size:14px;text-shadow:1px 2px #553a2b}
+.plot small{font-size:11px;color:#fff1c7;font-weight:bold}
+button{cursor:pointer;border:3px solid #29452e;border-radius:7px;background:#fff3c8;color:var(--ink);
+ padding:11px 8px;font:bold 13px ui-monospace,"Courier New",monospace;
+ box-shadow:0 5px 0 #203526, inset 0 2px 0 rgba(255,255,255,.65);transition:transform .08s,box-shadow .08s}
+button:active{transform:translateY(3px);box-shadow:0 1px 0 var(--shadow)}
+.plot button{background:#f5d56d;padding:8px 10px}
+.actions{display:grid;grid-template-columns:1fr 1fr;gap:11px;margin:18px 0}
+.actions button{min-height:61px;font-size:13px;background:#fff3c8;border-radius:9px}
+.actions .wide{grid-column:1/-1;background:#f2c95e}
+.panel{background:#fff0c9;border:4px solid #74451f;box-shadow:4px 5px 0 #50351f;
+ border-radius:8px;padding:13px;margin-top:14px}
+.panel h2{font-size:16px;margin:0 0 8px}
+.item{display:flex;justify-content:space-between;align-items:center;gap:8px;
+ border-top:2px dashed #d7bd82;padding:10px 0;font-size:12px}
+.item button{min-width:62px;background:#f2d16c}
+.hint{font-size:11px;line-height:1.55;margin:14px 3px;color:#34563a;font-weight:bold}
+.toast{font-size:12px;line-height:1.5;margin-top:9px;min-height:20px;font-weight:bold}
+.footer{text-align:center;font-size:10px;opacity:.65;margin:17px 0 3px;letter-spacing:2px}
+@media(max-width:360px){.app{padding:10px}.scene{padding-top:190px;background-size:100% 182px}.plot{min-height:130px}.actions button{font-size:11px}}
+
+
+.plot{background:repeating-linear-gradient(0deg,#704126 0 9px,#80502e 9px 18px);border:4px solid #4d3828;border-radius:7px;box-shadow:inset 0 -7px 0 #5c3824,3px 4px 0 #3c2b20}
+</style></head><body><main class="app">
+<div class="top"><h1>🌱 МОЯ ФЕРМА</h1><div class="coins">🪙 <span id="coins">1000</span></div></div>
+<div class="level">⭐ Уровень 1 · Опыт: <span id="xp">0</span>/100</div>
+<section class="scene"><div class="scene-head"><b>🏡 ТВОЙ УЧАСТОК</b><span class="weather">☀️ 🐦</span></div><div class="plots" id="plots"></div></section>
+<div class="actions"><button id="plant">🌱 Посадить</button><button id="harvest">🧺 Собрать готовое</button><button id="shopBtn">🛒 Магазин семян</button><button id="sell">📦 Продать урожай</button><button class="wide" id="expand">🪵 Купить грядку — 300 🪙</button></div>
+<section class="panel" id="shop" hidden><h2>🛒 МАГАЗИН СЕМЯН</h2>
+<div class="item"><span>🥕 Морковь · 5 мин · продажа 50</span><button data-crop="carrot">15 🪙</button></div>
+<div class="item"><span>🌾 Пшеница · 10 мин · продажа 90</span><button data-crop="wheat">25 🪙</button></div>
+<div class="item"><span>🍅 Помидор · 20 мин · продажа 160</span><button data-crop="tomato">45 🪙</button></div>
+<div class="item"><span>🍓 Клубника · 30 мин · продажа 250</span><button data-crop="berry">70 🪙</button></div></section>
+<section class="panel"><h2>📦 СКЛАД</h2><div id="inventory">Пока пусто</div></section>
+<p class="hint">🌿 Растения растут, даже когда ты закрыл игру. Созревший урожай не пропадает.</p><div class="toast" id="toast"></div><div class="footer">MY FARM · PIXEL FARM PROTOTYPE</div></main>
+<script>
+(()=>{const tg=window.Telegram?.WebApp;tg?.ready();tg?.expand();
+const crops={carrot:{n:"Морковь",e:"🥕",seed:15,sell:50,t:300},wheat:{n:"Пшеница",e:"🌾",seed:25,sell:90,t:600},tomato:{n:"Помидор",e:"🍅",seed:45,sell:160,t:1200},berry:{n:"Клубника",e:"🍓",seed:70,sell:250,t:1800}};
+const fresh=()=>({coins:1000,xp:0,plots:[null,null],inv:{carrot:0,wheat:0,tomato:0,berry:0},selected:"carrot"});
+let s;try{s=JSON.parse(localStorage.getItem("myfarm"))||fresh()}catch{s=fresh()}
+const $=id=>document.getElementById(id),save=()=>localStorage.setItem("myfarm",JSON.stringify(s)),say=m=>$("toast").textContent=m;
+function draw(){$("coins").textContent=s.coins;$("xp").textContent=s.xp;$("plots").innerHTML="";
+s.plots.forEach((p,i)=>{let d=document.createElement("div");d.className="plot";if(!p)d.innerHTML=`<div class="crop">🟫</div><b>Свободная грядка</b><button data-plant="${i}">Посадить</button>`;else{let c=crops[p.k],left=Math.max(0,Math.ceil((p.at-Date.now())/1000)),ready=left===0;d.innerHTML=`<div class="crop">${ready?c.e:"🌱"}</div><b>${c.n}</b><small>${ready?"Готово к сбору":`Осталось ${Math.floor(left/60)}:${String(left%60).padStart(2,"0")}`}</small>${ready?`<button data-pick="${i}">Собрать</button>`:""}`} $("plots").append(d)});
+$("inventory").textContent=Object.entries(s.inv).filter(([,n])=>n).map(([k,n])=>`${crops[k].e} ${crops[k].n}: ${n}`).join(" · ")||"Пока пусто";save()}
+function plant(i){if(s.plots[i])return say("Грядка занята.");let c=crops[s.selected];if(s.coins<c.seed)return say("Не хватает монет на семена.");s.coins-=c.seed;s.plots[i]={k:s.selected,at:Date.now()+c.t*1000};say(c.e+" Посажено: "+c.n);draw()}
+function pick(i){let p=s.plots[i];if(!p)return;if(Date.now()<p.at)return say("Урожай ещё растёт.");s.inv[p.k]++;s.plots[i]=null;s.xp+=10;say("Урожай отправлен на склад!");draw()}
+$("plots").onclick=e=>{let b=e.target.closest("button");if(!b)return;if(b.dataset.plant!==undefined)plant(+b.dataset.plant);if(b.dataset.pick!==undefined)pick(+b.dataset.pick)};
+$("plant").onclick=()=>{let i=s.plots.findIndex(p=>!p);i<0?say("Нет свободных грядок."):plant(i)};
+$("harvest").onclick=()=>{let n=0;s.plots.forEach((p,i)=>{if(p&&Date.now()>=p.at){pick(i);n++}});if(!n)say("Пока нет готового урожая.")};
+$("shopBtn").onclick=()=>{$("shop").hidden=!$("shop").hidden};
+$("shop").onclick=e=>{let b=e.target.closest("[data-crop]");if(!b)return;s.selected=b.dataset.crop;$("shop").hidden=true;say("Выбраны семена: "+crops[s.selected].n+". Нажми «Посадить».")};
+$("sell").onclick=()=>{let total=0,count=0;Object.entries(s.inv).forEach(([k,n])=>{total+=n*crops[k].sell;count+=n;s.inv[k]=0});if(!count)return say("На складе пока нет урожая.");s.coins+=total;s.xp+=count*5;say(`Продано ${count} шт. Получено ${total} монет.`);draw()};
+$("expand").onclick=()=>{if(s.plots.length>=8)return say("Максимум 8 грядок в первой версии.");if(s.coins<300)return say("Нужно 300 монет.");s.coins-=300;s.plots.push(null);say("Новая грядка открыта!");draw()};
+draw();setInterval(draw,1000)})();
+</script></body></html>
