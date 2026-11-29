@@ -1,355 +1,648 @@
-import { BUILDINGS, COUNTRIES, PROVINCES, UNITS } from '../shared/world.js?v=wc1';
-import { EmpireGame } from './empire.js?v=wc1';
+import {
+  CONTRACT_TIERS,
+  ENTERPRISES,
+  RECIPES,
+  RESOURCES,
+  RESOURCE_ORDER,
+  TERRITORIES,
+  TRADE_ROUTES,
+  getWarehouseUpgradeCost,
+  getXpForLevel,
+} from '../shared/trade_economy.js?v=te1';
+import { teApi } from './trade_api.js?v=te1';
 
-const game = new EmpireGame();
+let state = null;
+let serverOffset = 0;
+let activeTab = 'empire';
+let rankType = 'capital';
+let isBusy = false;
 
 const els = {
-  countryScreen: document.getElementById('country-select-screen'),
-  countryGrid: document.getElementById('country-grid'),
-  gameScreen: document.getElementById('game-screen'),
-  hudFlag: document.getElementById('hud-flag'),
-  hudName: document.getElementById('hud-name'),
-  hudProvinces: document.getElementById('hud-provinces'),
+  hudLevel: document.getElementById('hud-level'),
+  hudXpFill: document.getElementById('hud-xp-fill'),
+  hudXpTxt: document.getElementById('hud-xp-txt'),
   hudCoins: document.getElementById('hud-coins'),
-  hudCoinsRate: document.getElementById('hud-coins-rate'),
-  hudRes: document.getElementById('hud-res'),
-  hudResRate: document.getElementById('hud-res-rate'),
-  hudPower: document.getElementById('hud-power'),
-  worldSvg: document.getElementById('world-svg'),
-  provinceCard: document.getElementById('province-card'),
-  pendingIncome: document.getElementById('pending-income'),
-  economyList: document.getElementById('economy-list'),
-  armySummary: document.getElementById('army-summary'),
-  armyList: document.getElementById('army-list'),
-  rankList: document.getElementById('rank-list'),
-  toastBox: document.getElementById('toast-box'),
+  hudGems: document.getElementById('hud-gems'),
+  settlementSvg: document.getElementById('settlement-svg'),
+  empireSummary: document.getElementById('empire-summary'),
+  productionList: document.getElementById('production-list'),
+  marketList: document.getElementById('market-list'),
+  tradeList: document.getElementById('trade-list'),
+  allianceList: document.getElementById('alliance-list'),
+  dotProd: document.getElementById('dot-prod'),
+  dotTrade: document.getElementById('dot-trade'),
+  toastBox: document.getElementById('te-toast-box'),
 };
 
-let activeTab = 'map';
+function nowServer() {
+  return Date.now() + serverOffset;
+}
 
-function showToast(msg) {
+function fmtTime(ms) {
+  const sec = Math.max(0, Math.ceil(ms / 1000));
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+
+function toast(msg) {
   const el = document.createElement('div');
-  el.className = 'toast';
+  el.className = 'te-toast';
   el.textContent = msg;
   els.toastBox.appendChild(el);
   setTimeout(() => el.remove(), 2400);
 }
 
-function renderCountrySelect() {
-  els.countryGrid.innerHTML = '';
-  for (const c of Object.values(COUNTRIES)) {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'country-card';
-    btn.innerHTML = `
-      <span class="country-flag">${c.flag}</span>
-      <span class="country-name">${c.name}</span>
-      <span class="country-bonus">${c.bonusText}</span>
-    `;
-    btn.addEventListener('click', () => {
-      game.chooseCountry(c.id);
-      showToast(`Вы возглавили державу: ${c.flag} ${c.name}!`);
-    });
-    els.countryGrid.appendChild(btn);
+async function runAction(promiseFn, successMsg = '') {
+  if (isBusy) return;
+  isBusy = true;
+  try {
+    const res = await promiseFn();
+    if (res?.ok) {
+      applySnapshot(res);
+      if (successMsg) toast(successMsg);
+    } else if (res?.error) {
+      toast(res.error);
+    }
+  } finally {
+    isBusy = false;
   }
+}
+
+function applySnapshot(snap) {
+  if (!snap || !snap.player) return;
+  if (snap.serverTime) serverOffset = snap.serverTime - Date.now();
+  state = snap;
+  renderAll();
+}
+
+function resBadgeHtml(itemId) {
+  const r = RESOURCES[itemId] || { name: itemId, color: '#475569' };
+  const abbr = r.name.slice(0, 2).toUpperCase();
+  return `<div class="res-badge" style="background:${r.color}">${abbr}</div>`;
 }
 
 function renderHUD() {
-  const c = game.getCountry();
-  if (!c || !game.state) return;
-  const rates = game.getIncomeRates();
-  const pending = game.getPendingIncome();
+  const p = state.player;
+  const needed = getXpForLevel(p.level);
+  const pct = Math.min(100, Math.round((p.xp / needed) * 100));
+  els.hudLevel.textContent = `Ур. ${p.level} · ${p.title || 'Основатель'}`;
+  els.hudXpFill.style.width = `${pct}%`;
+  els.hudXpTxt.textContent = `${p.xp} / ${needed} XP`;
+  els.hudCoins.textContent = String(p.coins);
+  els.hudGems.textContent = String(p.gems);
 
-  els.hudFlag.textContent = c.flag;
-  els.hudName.textContent = c.name;
-  els.hudProvinces.textContent = `🗺️ ${Object.keys(game.state.owned).length}/${PROVINCES.length}`;
-  els.hudCoins.textContent = String(game.state.coins);
-  els.hudCoinsRate.textContent = `💰 +${rates.coinsPerMin}/м`;
-  els.hudRes.textContent = String(game.state.res);
-  els.hudResRate.textContent = `🛢️ +${rates.resPerMin}/м`;
-  els.hudPower.textContent = String(game.getArmyPower());
-  els.pendingIncome.textContent = `${pending.coins} 💰 · ${pending.res} 🛢️`;
+  const now = nowServer();
+  els.dotProd.hidden = !(state.productionQueue || []).some((j) => now >= j.completes_at);
+  els.dotTrade.hidden = !(state.tradeRoutes || []).some((r) => now >= r.completes_at);
 }
 
-function renderMap() {
-  const c = game.getCountry();
-  if (!c || !game.state) return;
+function renderSettlementSvg() {
+  const built = new Set((state.enterprises || []).map((e) => e.enterprise_id));
+  const unlockedZones = new Set(state.territories || ['core']);
+  const now = nowServer();
 
-  // Draw dashed sea/land connection lines first
-  const lines = [];
-  const drawn = new Set();
-  for (const p of PROVINCES) {
-    for (const nId of p.neighbors) {
-      const key = [p.id, nId].sort().join(':');
-      if (drawn.has(key)) continue;
-      drawn.add(key);
-      const n = PROVINCES.find((x) => x.id === nId);
-      if (n) {
-        lines.push(`<line x1="${p.x}" y1="${p.y}" x2="${n.x}" y2="${n.y}" stroke="rgba(148,163,184,0.22)" stroke-width="1" stroke-dasharray="2 2"/>`);
-      }
-    }
-  }
+  const nodes = [
+    { id: 'sawmill', x: 74, y: 74, label: 'Лесопилка', tab: 'production', zone: 'core' },
+    { id: 'quarry', x: 152, y: 54, label: 'Каменоломня', tab: 'production', zone: 'core' },
+    { id: 'mill', x: 226, y: 72, label: 'Мельница', tab: 'production', zone: 'core' },
+    { id: 'bakery', x: 146, y: 120, label: 'Пекарня', tab: 'production', zone: 'core' },
+    { id: 'warehouse', x: 78, y: 138, label: `Склад ${state.player.warehouseUsed}/${state.player.warehouseCapacity}`, tab: 'market', zone: 'core', always: true },
+    { id: 'port', x: 288, y: 156, label: 'Торг. порт', tab: 'trade', zone: 'core', always: true },
+    { id: 'iron_mine', x: 292, y: 46, label: 'Жел. шахта', tab: 'production', zone: 'north_ridge' },
+    { id: 'smelter', x: 304, y: 96, label: 'Металлургия', tab: 'production', zone: 'north_ridge' },
+    { id: 'furniture_factory', x: 206, y: 148, label: 'Мебельная', tab: 'production', zone: 'east_quarter' },
+    { id: 'workshop', x: 138, y: 172, label: 'Мастерская', tab: 'production', zone: 'east_quarter' },
+  ];
 
-  const polys = PROVINCES.map((p) => {
-    const isOwned = Boolean(game.state.owned[p.id]);
-    const isAdj = game.isAdjacentToOwned(p.id);
-    const isSel = game.state.selectedProvince === p.id;
-    const fill = isOwned ? c.color : isAdj ? '#475569' : '#263547';
-    const cls = `prov-poly ${isAdj ? 'is-attackable' : ''} ${isSel ? 'is-selected' : ''}`;
-    const sub = isOwned ? '★' : isAdj ? `🛡️${p.defense}` : '';
-    return `
-      <g data-prov="${p.id}">
-        <polygon points="${p.poly}" fill="${fill}" class="${cls}"></polygon>
-        <text x="${p.x}" y="${p.y - 1}" class="prov-label">${p.name}</text>
-        ${sub ? `<text x="${p.x}" y="${p.y + 7}" class="prov-sub">${sub}</text>` : ''}
-      </g>`;
-  });
-
-  els.worldSvg.innerHTML = lines.join('') + polys.join('');
-  els.worldSvg.querySelectorAll('g[data-prov]').forEach((g) => {
-    g.addEventListener('click', () => {
-      game.state.selectedProvince = g.dataset.prov;
-      renderMap();
-      renderProvinceCard();
-    });
-  });
-}
-
-function renderProvinceCard() {
-  const provId = game.state.selectedProvince;
-  const prov = PROVINCES.find((p) => p.id === provId) || PROVINCES[0];
-  const owned = game.state.owned[prov.id];
-  const isAdj = game.isAdjacentToOwned(prov.id);
-
-  if (owned) {
-    els.provinceCard.innerHTML = `
-      <div class="prov-card-head">
-        <span class="prov-card-title">${prov.name}</span>
-        <span class="prov-card-badge">Ваша провинция</span>
-      </div>
-      <div class="prov-card-sub">
-        Базовый доход: +${prov.coinBonus} 💰/м · +${prov.resBonus} 🛢️/м · Постройки: 🏭${owned.factory || 0} 🛢️${owned.mine || 0} 🏰${owned.fort || 0}
-      </div>
-      <div class="actions-row" id="prov-actions"></div>
-    `;
-    const row = els.provinceCard.querySelector('#prov-actions');
-    for (const bId of ['factory', 'mine', 'fort']) {
-      const b = BUILDINGS[bId];
-      const cost = game.getBuildCost(prov.id, bId);
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'act-btn blue';
-      btn.disabled = game.state.coins < cost.coins || game.state.res < cost.res;
-      btn.innerHTML = `<span>${b.icon} ${b.name}</span><span>${cost.coins}💰 ${cost.res}🛢️</span>`;
-      btn.addEventListener('click', () => {
-        const res = game.buildInProvince(prov.id, bId);
-        if (res.ok) showToast(`Построено: ${b.name} в ${prov.name}!`);
-        else showToast(res.reason);
-      });
-      row.appendChild(btn);
-    }
-    return;
-  }
-
-  const myPower = game.getArmyPower();
-  const canWin = myPower >= prov.defense;
-  els.provinceCard.innerHTML = `
-    <div class="prov-card-head">
-      <span class="prov-card-title">${prov.name}</span>
-      <span class="prov-card-badge enemy">${isAdj ? `Оборона: 🛡️ ${prov.defense}` : 'Далеко'}</span>
-    </div>
-    <div class="prov-card-sub">
-      ${isAdj
-        ? `Ваша мощь: ⚔️ ${myPower} vs 🛡️ ${prov.defense} · Награда за захват: +${prov.defense * 2} 💰`
-        : 'Захватите соседнюю провинцию, чтобы добраться сюда!'}
-    </div>
-    <div class="actions-row two" id="prov-actions"></div>
+  // Isometric terrain & roads
+  let svg = `
+    <polygon points="18,105 180,22 342,105 180,192" fill="#1e3a2f" stroke="#2d5a47" stroke-width="2"/>
+    <polygon points="240,145 348,96 356,178 265,204" fill="#0d3b66" opacity="0.85"/>
+    <path d="M78 138 L146 120 L226 72 M146 120 L288 156 M74 74 L152 54 L292 46" stroke="#64748b" stroke-width="4" stroke-linecap="round" fill="none" opacity="0.5"/>
   `;
 
-  if (isAdj) {
-    const row = els.provinceCard.querySelector('#prov-actions');
-    const atkBtn = document.createElement('button');
-    atkBtn.type = 'button';
-    atkBtn.className = canWin ? 'act-btn red' : 'act-btn gold';
-    atkBtn.innerHTML = `<span>⚔️ Атаковать</span><span>${canWin ? 'Победа!' : `Нужно ${prov.defense}⚔️`}</span>`;
-    atkBtn.addEventListener('click', () => {
-      const res = game.attackProvince(prov.id);
-      if (res.ok) {
-        showToast(
-          res.totalOwned === PROVINCES.length
-            ? `👑 ПОБЕДА! Вы покорили весь мир!`
-            : `⚔️ ${prov.name} захвачена! +${res.lootCoins} 💰`
+  for (const n of nodes) {
+    const zoneOpen = unlockedZones.has(n.zone);
+    const isBuilt = n.always || built.has(n.id);
+    const activeJob = (state.productionQueue || []).find((j) => j.enterprise_id === n.id);
+    const ready = activeJob && now >= activeJob.completes_at;
+
+    const topColor = !zoneOpen ? '#334155' : !isBuilt ? '#475569' : ready ? '#10b981' : activeJob ? '#f59e0b' : n.always ? '#0ea5e9' : '#3b82f6';
+    const sideColor = !zoneOpen ? '#1e293b' : !isBuilt ? '#334155' : ready ? '#047857' : activeJob ? '#b45309' : '#1d4ed8';
+
+    svg += `
+      <g class="map-node" data-go-tab="${n.tab}">
+        <polygon points="${n.x},${n.y - 14} ${n.x + 22},${n.y - 4} ${n.x},${n.y + 6} ${n.x - 22},${n.y - 4}" fill="${topColor}" stroke="#0f172a" stroke-width="1.2"/>
+        <polygon points="${n.x - 22},${n.y - 4} ${n.x},${n.y + 6} ${n.x},${n.y + 18} ${n.x - 22},${n.y + 8}" fill="${sideColor}" stroke="#0f172a" stroke-width="1"/>
+        <polygon points="${n.x + 22},${n.y - 4} ${n.x},${n.y + 6} ${n.x},${n.y + 18} ${n.x + 22},${n.y + 8}" fill="#0f172a" opacity="0.55"/>
+        <text x="${n.x}" y="${n.y + 28}" class="map-lbl">${n.label}</text>
+      </g>
+    `;
+  }
+
+  els.settlementSvg.innerHTML = svg;
+  els.settlementSvg.querySelectorAll('.map-node').forEach((g) => {
+    g.addEventListener('click', () => switchTab(g.dataset.goTab));
+  });
+}
+
+function renderEmpireTab() {
+  renderSettlementSvg();
+  const now = nowServer();
+  els.empireSummary.innerHTML = '';
+
+  // Active productions
+  const prodHead = document.createElement('div');
+  prodHead.className = 'te-sec-title';
+  prodHead.textContent = `Активные производства (${(state.productionQueue || []).length})`;
+  els.empireSummary.appendChild(prodHead);
+
+  if (!state.productionQueue?.length) {
+    const empty = document.createElement('div');
+    empty.className = 'te-card';
+    empty.innerHTML = `<div class="te-card-row"><div class="te-card-sub">Предприятия простаивают. Запустите добычу или переработку!</div><button class="te-btn green" type="button">Запустить</button></div>`;
+    empty.querySelector('button').addEventListener('click', () => switchTab('production'));
+    els.empireSummary.appendChild(empty);
+  } else {
+    for (const j of state.productionQueue) {
+      const ready = now >= j.completes_at;
+      const card = document.createElement('div');
+      card.className = 'te-card';
+      card.innerHTML = `
+        <div class="te-card-row">
+          <div class="te-card-left">
+            ${resBadgeHtml(j.output_id)}
+            <div>
+              <div class="te-card-title">${RESOURCES[j.output_id]?.name} ×${j.output_amount}</div>
+              <div class="te-card-sub">${ENTERPRISES[j.enterprise_id]?.name} · ${ready ? 'Готово!' : fmtTime(j.completes_at - now)}</div>
+            </div>
+          </div>
+          <button class="te-btn ${ready ? 'green' : 'slate'}" ${ready ? '' : 'disabled'}>${ready ? 'Забрать' : 'В работе'}</button>
+        </div>`;
+      if (ready) {
+        card.querySelector('button').addEventListener('click', () =>
+          runAction(() => teApi.collectProduction(j.id), `Получено: ${RESOURCES[j.output_id]?.name}`)
         );
-      } else {
-        showToast(res.reason);
       }
-    });
+      els.empireSummary.appendChild(card);
+    }
+  }
 
-    const trdBtn = document.createElement('button');
-    trdBtn.type = 'button';
-    trdBtn.className = 'act-btn green';
-    trdBtn.innerHTML = `<span>🤝 Торговля</span><span>+80 💰 +25 🛢️</span>`;
-    trdBtn.addEventListener('click', () => {
-      const res = game.tradeWithProvince(prov.id);
-      if (res.ok) showToast(`Торговый пакт с ${prov.name}: +80 💰 +25 🛢️`);
-      else showToast(res.reason);
-    });
-    row.append(atkBtn, trdBtn);
+  // Tasks & Next Goals
+  const tHead = document.createElement('div');
+  tHead.className = 'te-sec-title';
+  tHead.textContent = 'Ближайшие цели';
+  els.empireSummary.appendChild(tHead);
+
+  for (const t of state.tasks || []) {
+    if (t.status === 'claimed') continue;
+    const card = document.createElement('div');
+    card.className = 'te-card';
+    card.innerHTML = `
+      <div class="te-card-row">
+        <div>
+          <div class="te-card-title">${t.title} (${t.progress}/${t.target})</div>
+          <div class="te-card-sub">Награда: +${t.rewardCoins} монет · +${t.rewardXp} XP</div>
+        </div>
+        <button class="te-btn ${t.status === 'completed' ? 'green' : 'slate'}" ${t.status === 'completed' ? '' : 'disabled'}>
+          ${t.status === 'completed' ? 'Забрать' : `${t.progress}/${t.target}`}
+        </button>
+      </div>`;
+    if (t.status === 'completed') {
+      card.querySelector('button').addEventListener('click', () =>
+        runAction(() => teApi.claimTask(t.id), `Награда получена: +${t.rewardCoins} монет!`)
+      );
+    }
+    els.empireSummary.appendChild(card);
+  }
+
+  // Regional Project summary
+  const reg = state.regionalProject;
+  if (reg) {
+    const rCard = document.createElement('div');
+    rCard.className = 'te-card';
+    rCard.innerHTML = `
+      <div class="te-card-row">
+        <div>
+          <div class="te-card-title">Региональный проект: ${reg.title}</div>
+          <div class="te-card-sub">Собрано: ${reg.currentAmount} / ${reg.targetAmount} · Ваш вклад: ${reg.myContribution}</div>
+        </div>
+        <button class="te-btn amber" type="button">Внести</button>
+      </div>`;
+    rCard.querySelector('button').addEventListener('click', () => switchTab('alliance'));
+    els.empireSummary.appendChild(rCard);
   }
 }
 
-function renderEconomy() {
-  els.economyList.innerHTML = '';
-  for (const provId of Object.keys(game.state.owned)) {
-    const prov = PROVINCES.find((p) => p.id === provId);
-    const owned = game.state.owned[provId];
-    const fCost = game.getBuildCost(provId, 'factory');
-    const mCost = game.getBuildCost(provId, 'mine');
+function renderProductionTab() {
+  const now = nowServer();
+  els.productionList.innerHTML = '';
 
-    const item = document.createElement('div');
-    item.className = 'list-item';
-    item.innerHTML = `
-      <div class="list-item-left">
-        <span class="list-ico">🏙️</span>
+  for (const entCfg of Object.values(ENTERPRISES)) {
+    const ent = (state.enterprises || []).find((e) => e.enterprise_id === entCfg.id);
+    const zoneOpen = (state.territories || []).includes(entCfg.zone);
+
+    const card = document.createElement('div');
+    card.className = `te-card ${!zoneOpen || state.player.level < entCfg.minLevel ? 'locked' : ''}`;
+
+    if (!ent) {
+      const mats = Object.entries(entCfg.buildMaterials || {})
+        .map(([k, v]) => `${RESOURCES[k]?.name}: ${state.inventory[k] || 0}/${v}`)
+        .join(', ');
+      card.innerHTML = `
+        <div class="te-card-row">
+          <div>
+            <div class="te-card-title">${entCfg.name}</div>
+            <div class="te-card-sub">${entCfg.desc} · Ур. ${entCfg.minLevel}${mats ? ` · ${mats}` : ''}</div>
+          </div>
+          <button class="te-btn green" ${!zoneOpen || state.player.level < entCfg.minLevel ? 'disabled' : ''}>
+            Построить (${entCfg.buildCost} 💰)
+          </button>
+        </div>`;
+      card.querySelector('button').addEventListener('click', () =>
+        runAction(() => teApi.buildEnterprise(entCfg.id), `Построено: ${entCfg.name}!`)
+      );
+      els.productionList.appendChild(card);
+      continue;
+    }
+
+    const upgCost = entCfg.upgradeBaseCoins * ent.level;
+    const jobs = (state.productionQueue || []).filter((j) => j.enterprise_id === entCfg.id);
+    card.innerHTML = `
+      <div class="te-card-row">
         <div>
-          <div class="list-title">${prov.name}</div>
-          <div class="list-sub">🏭 Заводов: ${owned.factory || 0} · 🛢️ Вышек: ${owned.mine || 0}</div>
+          <div class="te-card-title">${entCfg.name} (Ур. ${ent.level}/${entCfg.maxLevel})</div>
+          <div class="te-card-sub">Очередь: ${jobs.length}/${ent.level} · Скорость: +${(ent.level - 1) * 10}%</div>
         </div>
+        ${ent.level < entCfg.maxLevel
+          ? `<button class="te-btn amber" data-upg="${entCfg.id}">Улучшить (${upgCost} 💰)</button>`
+          : '<span class="demand-tag high">Макс.</span>'}
       </div>
-      <div class="list-btns"></div>
+      <div class="te-btn-row" data-recipes="${entCfg.id}"></div>
     `;
 
-    const fBtn = document.createElement('button');
-    fBtn.className = 'mini-btn';
-    fBtn.disabled = game.state.coins < fCost.coins || game.state.res < fCost.res;
-    fBtn.textContent = `+🏭 (${fCost.coins}💰)`;
-    fBtn.addEventListener('click', () => {
-      const res = game.buildInProvince(provId, 'factory');
-      if (!res.ok) showToast(res.reason);
-    });
+    const upgBtn = card.querySelector(`[data-upg="${entCfg.id}"]`);
+    if (upgBtn) {
+      upgBtn.disabled = state.player.coins < upgCost;
+      upgBtn.addEventListener('click', () =>
+        runAction(() => teApi.upgradeEnterprise(entCfg.id), `${entCfg.name} улучшена!`)
+      );
+    }
 
-    const mBtn = document.createElement('button');
-    mBtn.className = 'mini-btn green';
-    mBtn.disabled = game.state.coins < mCost.coins || game.state.res < mCost.res;
-    mBtn.textContent = `+🛢️ (${mCost.coins}💰)`;
-    mBtn.addEventListener('click', () => {
-      const res = game.buildInProvince(provId, 'mine');
-      if (!res.ok) showToast(res.reason);
-    });
+    const recRow = card.querySelector(`[data-recipes="${entCfg.id}"]`);
+    for (const j of jobs) {
+      const ready = now >= j.completes_at;
+      const jBtn = document.createElement('button');
+      jBtn.className = `te-btn ${ready ? 'green' : 'slate'}`;
+      jBtn.disabled = !ready;
+      jBtn.textContent = ready
+        ? `Забрать ${RESOURCES[j.output_id]?.name} ×${j.output_amount}`
+        : `${RESOURCES[j.output_id]?.name} (${fmtTime(j.completes_at - now)})`;
+      jBtn.addEventListener('click', () =>
+        runAction(() => teApi.collectProduction(j.id), `Получено: ${RESOURCES[j.output_id]?.name}`)
+      );
+      recRow.appendChild(jBtn);
+    }
 
-    item.querySelector('.list-btns').append(fBtn, mBtn);
-    els.economyList.appendChild(item);
+    for (const r of RECIPES.filter((x) => x.enterpriseId === entCfg.id)) {
+      const inText = Object.entries(r.inputs).map(([k, v]) => `${RESOURCES[k]?.name}×${v}`).join('+');
+      const btn = document.createElement('button');
+      btn.className = 'te-btn';
+      btn.disabled = state.player.level < r.minLevel || jobs.length >= ent.level;
+      btn.textContent = `${r.name}${inText ? ` (${inText})` : ''} · ${r.durationSec}с`;
+      btn.addEventListener('click', () => runAction(() => teApi.startProduction(r.id), `Запущено: ${r.name}`));
+      recRow.appendChild(btn);
+    }
+
+    els.productionList.appendChild(card);
   }
 }
 
-function renderArmy() {
-  const c = game.getCountry();
-  els.armySummary.innerHTML = `
-    <div class="summary-title">⚔️ Общая мощь армии: ${game.getArmyPower()}</div>
-    <div class="summary-sub">Бонус страны (${c.flag} ${c.name}): ${c.bonusText}</div>
+function renderMarketTab() {
+  els.marketList.innerHTML = '';
+  const p = state.player;
+  const upg = getWarehouseUpgradeCost(p.warehouseCapacity);
+  const fullWarn = p.warehouseUsed >= p.warehouseCapacity ? ' (ПЕРЕПОЛНЕН!)' : '';
+
+  const whCard = document.createElement('div');
+  whCard.className = 'te-card';
+  whCard.innerHTML = `
+    <div class="te-card-row">
+      <div>
+        <div class="te-card-title">Склад: ${p.warehouseUsed} / ${p.warehouseCapacity}${fullWarn}</div>
+        <div class="te-card-sub">Расширение +25: ${upg.coins} 💰, ${upg.planks} досок, ${upg.stone} камня</div>
+      </div>
+      <button class="te-btn amber">Расширить</button>
+    </div>`;
+  whCard.querySelector('button').addEventListener('click', () =>
+    runAction(() => teApi.upgradeWarehouse(), 'Склад расширен!')
+  );
+  els.marketList.appendChild(whCard);
+
+  // Contracts
+  const cHead = document.createElement('div');
+  cHead.className = 'te-sec-title';
+  cHead.textContent = 'Активные контракты';
+  els.marketList.appendChild(cHead);
+
+  for (const c of state.contracts || []) {
+    const tierCfg = CONTRACT_TIERS[c.tier] || CONTRACT_TIERS.small;
+    const reqTxt = Object.entries(c.requirements)
+      .map(([k, v]) => `${RESOURCES[k]?.name}: ${state.inventory[k] || 0}/${v}`)
+      .join(' · ');
+    const can = Object.entries(c.requirements).every(([k, v]) => (state.inventory[k] || 0) >= v);
+
+    const card = document.createElement('div');
+    card.className = 'te-card';
+    card.innerHTML = `
+      <div class="te-card-row">
+        <div>
+          <div class="te-card-title">${tierCfg.name} · ${c.client_name}</div>
+          <div class="te-card-sub">${reqTxt}</div>
+          <div class="te-card-sub">Награда: +${c.reward_coins} 💰 · +${c.reward_xp} XP${c.reward_gems ? ` · +${c.reward_gems} 💎` : ''}</div>
+        </div>
+        <button class="te-btn ${can ? 'green' : 'slate'}" ${can ? '' : 'disabled'}>Выполнить</button>
+      </div>`;
+    card.querySelector('button').addEventListener('click', () =>
+      runAction(() => teApi.completeContract(c.id), `Контракт выполнен! +${c.reward_coins} 💰`)
+    );
+    els.marketList.appendChild(card);
+  }
+
+  // Market Demand & Selling
+  const mHead = document.createElement('div');
+  mHead.className = 'te-sec-title';
+  mHead.textContent = `Рынок (смена спроса через ${fmtTime(state.market.nextChangeAt - nowServer())})`;
+  els.marketList.appendChild(mHead);
+
+  for (const id of RESOURCE_ORDER) {
+    const cfg = RESOURCES[id];
+    const owned = state.inventory[id] || 0;
+    const dem = state.market.demand[id] || { level: 'normal', label: 'Обычный спрос', mult: 1 };
+    const price = Math.round(cfg.basePrice * dem.mult);
+
+    const card = document.createElement('div');
+    card.className = 'te-card';
+    card.innerHTML = `
+      <div class="te-card-row">
+        <div class="te-card-left">
+          ${resBadgeHtml(id)}
+          <div>
+            <div class="te-card-title">${cfg.name} (×${owned}) <span class="demand-tag ${dem.level}">${dem.label}</span></div>
+            <div class="te-card-sub">Цена: ${price} 💰 · Вес: ${cfg.weight}</div>
+          </div>
+        </div>
+        <div class="te-btn-row">
+          <button class="te-btn amber" data-sell="1" ${owned < 1 ? 'disabled' : ''}>×1</button>
+          <button class="te-btn green" data-sell="all" ${owned < 1 ? 'disabled' : ''}>Всё</button>
+        </div>
+      </div>`;
+    card.querySelector('[data-sell="1"]').addEventListener('click', () =>
+      runAction(() => teApi.sellGoods(id, 1), `Продано ×1 за ${price} 💰`)
+    );
+    card.querySelector('[data-sell="all"]').addEventListener('click', () =>
+      runAction(() => teApi.sellGoods(id, owned), `Продано ×${owned}!`)
+    );
+    els.marketList.appendChild(card);
+  }
+}
+
+function renderTradeTab() {
+  const now = nowServer();
+  els.tradeList.innerHTML = '';
+
+  const actHead = document.createElement('div');
+  actHead.className = 'te-sec-title';
+  actHead.textContent = `Активные маршруты (${(state.tradeRoutes || []).length}/${state.player.transportSlots})`;
+  els.tradeList.appendChild(actHead);
+
+  for (const tr of state.tradeRoutes || []) {
+    const ready = now >= tr.completes_at;
+    const rt = TRADE_ROUTES.find((r) => r.id === tr.route_id);
+    const card = document.createElement('div');
+    card.className = 'te-card';
+    card.innerHTML = `
+      <div class="te-card-row">
+        <div>
+          <div class="te-card-title">${rt?.name || tr.route_id}: ${RESOURCES[tr.item_id]?.name} ×${tr.amount}</div>
+          <div class="te-card-sub">Прибыль: +${tr.expected_coins} 💰 · ${ready ? 'Прибыл!' : fmtTime(tr.completes_at - now)}</div>
+        </div>
+        <button class="te-btn ${ready ? 'green' : 'slate'}" ${ready ? '' : 'disabled'}>${ready ? 'Забрать' : 'В пути'}</button>
+      </div>`;
+    if (ready) {
+      card.querySelector('button').addEventListener('click', () =>
+        runAction(() => teApi.collectTrade(tr.id), `Прибыль с маршрута: +${tr.expected_coins} 💰!`)
+      );
+    }
+    els.tradeList.appendChild(card);
+  }
+
+  // Launch Trade Route
+  const lHead = document.createElement('div');
+  lHead.className = 'te-sec-title';
+  lHead.textContent = 'Отправить торговый маршрут';
+  els.tradeList.appendChild(lHead);
+
+  const ownedItems = RESOURCE_ORDER.filter((id) => (state.inventory[id] || 0) > 0);
+  for (const rt of TRADE_ROUTES) {
+    const locked = state.player.level < rt.minLevel;
+    const card = document.createElement('div');
+    card.className = `te-card ${locked ? 'locked' : ''}`;
+    card.innerHTML = `
+      <div class="te-card-row">
+        <div>
+          <div class="te-card-title">${rt.name} (×${rt.profitMult} прибыли)</div>
+          <div class="te-card-sub">Доставка: ${rt.durationSec}с · +${rt.xp} XP · с ${rt.minLevel} ур.</div>
+        </div>
+      </div>
+      ${!locked && ownedItems.length
+        ? `<div class="te-input-row">
+             <select class="te-select">${ownedItems.map((id) => `<option value="${id}">${RESOURCES[id].name} (×${state.inventory[id]})</option>`).join('')}</select>
+             <button class="te-btn green" type="button">Отправить ×3</button>
+           </div>`
+        : `<div class="te-card-sub">${locked ? `Откроется на ${rt.minLevel} уровне` : 'Нет товаров на складе'}</div>`}
+    `;
+    const btn = card.querySelector('button');
+    if (btn) {
+      btn.addEventListener('click', () => {
+        const itemId = card.querySelector('select').value;
+        const amt = Math.min(3, state.inventory[itemId] || 1);
+        runAction(() => teApi.launchTrade(rt.id, itemId, amt), `Караван отправлен: ${rt.name}!`);
+      });
+    }
+    els.tradeList.appendChild(card);
+  }
+
+  // Territories
+  const terHead = document.createElement('div');
+  terHead.className = 'te-sec-title';
+  terHead.textContent = 'Расширение территории';
+  els.tradeList.appendChild(terHead);
+
+  for (const z of TERRITORIES) {
+    const open = (state.territories || []).includes(z.id);
+    const card = document.createElement('div');
+    card.className = `te-card ${!open && state.player.level < z.minLevel ? 'locked' : ''}`;
+    card.innerHTML = `
+      <div class="te-card-row">
+        <div>
+          <div class="te-card-title">${z.name}</div>
+          <div class="te-card-sub">${z.desc} · с ${z.minLevel} ур.</div>
+        </div>
+        <button class="te-btn ${open ? 'green' : 'amber'}" ${open || state.player.level < z.minLevel || state.player.coins < z.costCoins ? 'disabled' : ''}>
+          ${open ? 'Открыто' : `Открыть (${z.costCoins} 💰)`}
+        </button>
+      </div>`;
+    if (!open) {
+      card.querySelector('button').addEventListener('click', () =>
+        runAction(() => teApi.expandTerritory(z.id), `Открыта территория: ${z.name}!`)
+      );
+    }
+    els.tradeList.appendChild(card);
+  }
+}
+
+async function renderAllianceTab() {
+  els.allianceList.innerHTML = '';
+  const p = state.player;
+
+  // Profile
+  const prof = document.createElement('div');
+  prof.className = 'te-card';
+  prof.innerHTML = `
+    <div class="te-card-title">Профиль: ${p.name} (${p.title})</div>
+    <div class="te-card-sub">Уровень: ${p.level} · Предприятий: ${(state.enterprises || []).length}/8 · Оборот: ${p.totalTurnover} 💰 · Контрактов: ${p.contractsDone}</div>
   `;
+  els.allianceList.appendChild(prof);
 
-  els.armyList.innerHTML = '';
-  for (const u of Object.values(UNITS)) {
-    const count = game.state.army[u.id] || 0;
-    const item = document.createElement('div');
-    item.className = 'list-item';
-    item.innerHTML = `
-      <div class="list-item-left">
-        <span class="list-ico">${u.icon}</span>
-        <div>
-          <div class="list-title">${u.name} (×${count})</div>
-          <div class="list-sub">Сила: +${u.power} · Цена: ${u.costCoins} 💰, ${u.costRes} 🛢️</div>
-        </div>
-      </div>
-      <div class="list-btns"></div>
-    `;
-
-    const b1 = document.createElement('button');
-    b1.className = 'mini-btn';
-    b1.disabled = game.state.coins < u.costCoins || game.state.res < u.costRes;
-    b1.textContent = '+1';
-    b1.addEventListener('click', () => {
-      const res = game.recruitUnit(u.id, 1);
-      if (!res.ok) showToast(res.reason);
+  // Regional Project
+  const reg = state.regionalProject;
+  const regCard = document.createElement('div');
+  regCard.className = 'te-card';
+  const avail = RESOURCE_ORDER.filter((id) => (state.inventory[id] || 0) > 0);
+  regCard.innerHTML = `
+    <div class="te-card-title">Региональный проект: ${reg.title}</div>
+    <div class="te-card-sub">${reg.description}</div>
+    <div class="te-card-sub">Прогресс: <b>${reg.currentAmount} / ${reg.targetAmount}</b> · Ваш вклад: <b>${reg.myContribution}</b></div>
+    ${avail.length
+      ? `<div class="te-input-row">
+           <select class="te-select" id="reg-item-sel">${avail.map((id) => `<option value="${id}">${RESOURCES[id].name} (×${state.inventory[id]})</option>`).join('')}</select>
+           <button class="te-btn green" id="reg-send-btn" type="button">Внести ×5</button>
+         </div>`
+      : '<div class="te-card-sub">Произведите товары, чтобы внести вклад в проект!</div>'}
+  `;
+  const regBtn = regCard.querySelector('#reg-send-btn');
+  if (regBtn) {
+    regBtn.addEventListener('click', () => {
+      const id = regCard.querySelector('#reg-item-sel').value;
+      const amt = Math.min(5, state.inventory[id] || 1);
+      runAction(() => teApi.contributeRegional(id, amt), `Внесено ×${amt} в Региональный проект!`);
     });
+  }
+  els.allianceList.appendChild(regCard);
 
-    const b5 = document.createElement('button');
-    b5.className = 'mini-btn green';
-    b5.disabled = game.state.coins < u.costCoins * 5 || game.state.res < u.costRes * 5;
-    b5.textContent = '+5';
-    b5.addEventListener('click', () => {
-      const res = game.recruitUnit(u.id, 5);
-      if (!res.ok) showToast(res.reason);
+  // Trade Alliance
+  const aHead = document.createElement('div');
+  aHead.className = 'te-sec-title';
+  aHead.textContent = 'Торговый союз';
+  els.allianceList.appendChild(aHead);
+
+  const aCard = document.createElement('div');
+  aCard.className = 'te-card';
+  if (state.alliance) {
+    aCard.innerHTML = `
+      <div class="te-card-title">Союз «${state.alliance.name}» (Ур. ${state.alliance.level})</div>
+      <div class="te-card-sub">Ваш вклад: ${state.alliance.contribution} · Общий вклад: ${state.alliance.total_contrib}</div>`;
+  } else {
+    aCard.innerHTML = `
+      <div class="te-card-sub">Создайте свой торговый союз или присоединитесь к существующему</div>
+      <div class="te-input-row">
+        <input id="alliance-name-inp" class="te-input" placeholder="Название союза..." />
+        <button id="alliance-create-btn" class="te-btn amber" type="button">Создать</button>
+      </div>`;
+    aCard.querySelector('#alliance-create-btn').addEventListener('click', () => {
+      const name = aCard.querySelector('#alliance-name-inp').value;
+      runAction(() => teApi.createAlliance(name), `Союз «${name}» создан!`);
     });
-
-    item.querySelector('.list-btns').append(b1, b5);
-    els.armyList.appendChild(item);
   }
-}
+  els.allianceList.appendChild(aCard);
 
-async function renderLeaderboard() {
-  els.rankList.innerHTML = '<div class="list-item"><div class="list-sub">Загрузка рейтинга...</div></div>';
-  const players = await game.fetchLeaderboard();
-  els.rankList.innerHTML = '';
-  if (!players.length) {
-    els.rankList.innerHTML = '<div class="list-item"><div class="list-sub">Пока нет записей. Сыграйте в Telegram!</div></div>';
-    return;
-  }
-  players.forEach((p, idx) => {
-    const c = COUNTRIES[p.country_id] || { flag: '🌍', name: 'Империя' };
-    const row = document.createElement('div');
-    row.className = 'list-item';
-    row.innerHTML = `
-      <div class="list-item-left">
-        <span class="list-ico">${idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `#${idx + 1}`}</span>
-        <div>
-          <div class="list-title">${c.flag} ${p.name}</div>
-          <div class="list-sub">Провинций: ${p.provinces_count}/18 · Мощь: ⚔️ ${p.army_power} · 💰 ${p.coins}</div>
-        </div>
-      </div>
-    `;
-    els.rankList.appendChild(row);
+  // 5 Leaderboards
+  const lHead = document.createElement('div');
+  lHead.className = 'te-sec-title';
+  lHead.textContent = 'Рейтинги предпринимателей';
+  els.allianceList.appendChild(lHead);
+
+  const chips = document.createElement('div');
+  chips.className = 'te-chips';
+  [
+    { id: 'capital', lbl: 'Капитал' },
+    { id: 'level', lbl: 'Уровень' },
+    { id: 'turnover', lbl: 'Оборот' },
+    { id: 'contracts', lbl: 'Контракты' },
+    { id: 'alliance', lbl: 'Союзы' },
+  ].forEach((c) => {
+    const b = document.createElement('button');
+    b.className = `te-chip ${c.id === rankType ? 'is-active' : ''}`;
+    b.textContent = c.lbl;
+    b.addEventListener('click', () => {
+      rankType = c.id;
+      renderAllianceTab();
+    });
+    chips.appendChild(b);
   });
+  els.allianceList.appendChild(chips);
+
+  const lb = await teApi.getLeaderboards(rankType);
+  for (let i = 0; i < (lb.players || []).length; i++) {
+    const row = lb.players[i];
+    const c = document.createElement('div');
+    c.className = 'te-card';
+    c.innerHTML = `<div class="te-card-row"><div class="te-card-title">#${i + 1} ${row.name}</div><div class="te-card-sub">Ур. ${row.level || 1} · ${row.metric ?? row.coins}</div></div>`;
+    els.allianceList.appendChild(c);
+  }
 }
 
 function renderAll() {
-  if (!game.state) {
-    els.countryScreen.hidden = false;
-    els.gameScreen.hidden = true;
-    renderCountrySelect();
-    return;
-  }
-  els.countryScreen.hidden = true;
-  els.gameScreen.hidden = false;
+  if (!state) return;
   renderHUD();
-  renderMap();
-  renderProvinceCard();
-  renderEconomy();
-  renderArmy();
+  renderEmpireTab();
+  renderProductionTab();
+  renderMarketTab();
+  renderTradeTab();
+  if (activeTab === 'alliance') renderAllianceTab();
 }
 
-document.querySelectorAll('.nav-btn').forEach((btn) => {
-  btn.addEventListener('click', () => {
-    activeTab = btn.dataset.tab;
-    document.querySelectorAll('.nav-btn').forEach((b) => b.classList.toggle('is-active', b === btn));
-    document.querySelectorAll('.tab-view').forEach((v) => v.classList.toggle('is-active', v.id === `tab-${activeTab}`));
-    if (activeTab === 'rank') renderLeaderboard();
-  });
-});
+function switchTab(tab) {
+  activeTab = tab;
+  document.querySelectorAll('.te-nav-btn').forEach((b) => b.classList.toggle('is-active', b.dataset.tab === tab));
+  document.querySelectorAll('.te-tab').forEach((s) => s.classList.toggle('is-active', s.id === `tab-${tab}`));
+  if (tab === 'alliance' && state) renderAllianceTab();
+}
 
-document.getElementById('btn-collect-income').addEventListener('click', () => {
-  const res = game.collectIncome();
-  if (res.ok) showToast(`Собрано: +${res.coins} 💰 и +${res.res} 🛢️`);
-  else showToast(res.reason);
+document.querySelectorAll('.te-nav-btn').forEach((btn) => {
+  btn.addEventListener('click', () => switchTab(btn.dataset.tab));
 });
 
 setInterval(() => {
-  if (game.state) {
-    const pending = game.getPendingIncome();
-    els.pendingIncome.textContent = `${pending.coins} 💰 · ${pending.res} 🛢️`;
-  }
-}, 2000);
+  if (!state) return;
+  renderHUD();
+  if (activeTab === 'empire') renderEmpireTab();
+  if (activeTab === 'production') renderProductionTab();
+  if (activeTab === 'trade') renderTradeTab();
+}, 1000);
 
-game.subscribe(renderAll);
-game.init();
+async function bootstrap() {
+  try {
+    window.Telegram?.WebApp?.ready();
+    window.Telegram?.WebApp?.expand();
+  } catch {
+    // Ignore
+  }
+  const res = await teApi.getState();
+  if (res?.ok) applySnapshot(res);
+  else toast(res?.error || 'Не удалось загрузить данные');
+}
+
+bootstrap();

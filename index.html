@@ -3,108 +3,99 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>Покоритель мира — Экономическая стратегия</title>
+  <title>TRADE EMPIRE — Экономическая стратегия</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@700;800;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=wc1" />
+  <link rel="stylesheet" href="styles.css?v=te1" />
 </head>
 <body>
-  <div id="app" class="app-shell">
-    <!-- Country Selection Screen -->
-    <section id="country-select-screen" class="country-screen" hidden>
-      <div class="country-header">
-        <div class="country-kicker">TELEGRAM STRATEGY</div>
-        <h1 class="country-title">🌍 Покоритель мира</h1>
-        <p class="country-sub">Выберите страну, развивайте экономику, создавайте армию и завоюйте все 18 регионов!</p>
+  <div id="app" class="te-shell">
+    <!-- Top Resource HUD -->
+    <header class="te-hud">
+      <div class="te-brand">
+        <div class="te-logo">TE</div>
+        <div class="te-lvl-box">
+          <div class="te-lvl-top" id="hud-level">Ур. 1 · Основатель</div>
+          <div class="te-xp-track">
+            <div class="te-xp-fill" id="hud-xp-fill" style="width: 0%"></div>
+            <span class="te-xp-txt" id="hud-xp-txt">0 / 80 XP</span>
+          </div>
+        </div>
       </div>
-      <div id="country-grid" class="country-grid"></div>
-    </section>
-
-    <!-- Main Game UI -->
-    <div id="game-screen" class="game-screen" hidden>
-      <!-- Top Resource HUD -->
-      <header class="hud-bar">
-        <div class="hud-country" id="hud-country">
-          <span id="hud-flag">🇷🇺</span>
-          <div class="hud-country-info">
-            <span id="hud-name" class="hud-name">Россия</span>
-            <span id="hud-provinces" class="hud-prov">🗺️ 1/18</span>
-          </div>
+      <div class="te-currencies">
+        <div class="te-curr-pill">
+          <span class="curr-dot gold"></span>
+          <span id="hud-coins">1200</span>
         </div>
-        <div class="hud-stat">
-          <span class="hud-stat-val" id="hud-coins">500</span>
-          <span class="hud-stat-lbl" id="hud-coins-rate">💰 +20/м</span>
+        <div class="te-curr-pill gem">
+          <span class="curr-dot cyan"></span>
+          <span id="hud-gems">10</span>
         </div>
-        <div class="hud-stat">
-          <span class="hud-stat-val" id="hud-res">150</span>
-          <span class="hud-stat-lbl" id="hud-res-rate">🛢️ +15/м</span>
+      </div>
+    </header>
+
+    <!-- Main Content Stage -->
+    <main class="te-stage">
+      <!-- 1. EMPIRE TAB -->
+      <section class="te-tab is-active" id="tab-empire">
+        <div class="iso-map-card">
+          <svg id="settlement-svg" viewBox="0 0 360 210" class="settlement-svg" aria-label="Карта поселения"></svg>
         </div>
-        <div class="hud-stat">
-          <span class="hud-stat-val" id="hud-power">50</span>
-          <span class="hud-stat-lbl">⚔️ Мощь</span>
-        </div>
-      </header>
+        <div id="empire-summary" class="te-scroll"></div>
+      </section>
 
-      <!-- Screens -->
-      <main class="stage">
-        <!-- 1. WORLD MAP -->
-        <section class="tab-view is-active" id="tab-map">
-          <div class="map-wrap">
-            <svg id="world-svg" viewBox="0 0 366 258" class="world-svg" aria-label="Карта мира"></svg>
-          </div>
-          <div id="province-card" class="province-card"></div>
-        </section>
+      <!-- 2. PRODUCTION TAB -->
+      <section class="te-tab" id="tab-production">
+        <div id="production-list" class="te-scroll"></div>
+      </section>
 
-        <!-- 2. ECONOMY -->
-        <section class="tab-view" id="tab-economy">
-          <button id="btn-collect-income" class="primary-btn gold-btn" type="button">
-            💰 Собрать налоги и ресурсы (<span id="pending-income">0 💰 · 0 🛢️</span>)
-          </button>
-          <div id="economy-list" class="scroll-list"></div>
-        </section>
+      <!-- 3. MARKET & WAREHOUSE TAB -->
+      <section class="te-tab" id="tab-market">
+        <div id="market-list" class="te-scroll"></div>
+      </section>
 
-        <!-- 3. ARMY -->
-        <section class="tab-view" id="tab-army">
-          <div id="army-summary" class="summary-card"></div>
-          <div id="army-list" class="scroll-list"></div>
-        </section>
+      <!-- 4. TRADE ROUTES & TERRITORIES TAB -->
+      <section class="te-tab" id="tab-trade">
+        <div id="trade-list" class="te-scroll"></div>
+      </section>
 
-        <!-- 4. EMPIRES LEADERBOARD -->
-        <section class="tab-view" id="tab-rank">
-          <div class="summary-card">
-            <div class="summary-title">🏆 Мировой рейтинг империй</div>
-            <div class="summary-sub">Соревнуйтесь по числу захваченных провинций и мощи армии!</div>
-          </div>
-          <div id="rank-list" class="scroll-list"></div>
-        </section>
-      </main>
+      <!-- 5. ALLIANCE, PROFILE & RANKINGS TAB -->
+      <section class="te-tab" id="tab-alliance">
+        <div id="alliance-list" class="te-scroll"></div>
+      </section>
+    </main>
 
-      <!-- Bottom 4-Tab Navigation -->
-      <nav class="bottom-nav" aria-label="Навигация">
-        <button class="nav-btn is-active" data-tab="map" type="button">
-          <span class="nav-ico">🗺️</span>
-          <span class="nav-lbl">Карта</span>
-        </button>
-        <button class="nav-btn" data-tab="economy" type="button">
-          <span class="nav-ico">🏭</span>
-          <span class="nav-lbl">Экономика</span>
-        </button>
-        <button class="nav-btn" data-tab="army" type="button">
-          <span class="nav-ico">⚔️</span>
-          <span class="nav-lbl">Армия</span>
-        </button>
-        <button class="nav-btn" data-tab="rank" type="button">
-          <span class="nav-ico">🏆</span>
-          <span class="nav-lbl">Империи</span>
-        </button>
-      </nav>
-    </div>
+    <!-- Bottom 5-Tab Navigation -->
+    <nav class="te-nav" aria-label="Навигация">
+      <button class="te-nav-btn is-active" data-tab="empire" type="button">
+        <svg viewBox="0 0 24 24" class="nav-svg"><path d="M3 10L12 3l9 7v10a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1V10z" fill="currentColor"/></svg>
+        <span>Империя</span>
+      </button>
+      <button class="te-nav-btn" data-tab="production" type="button">
+        <svg viewBox="0 0 24 24" class="nav-svg"><path d="M2 21V9l6 4V9l6 4V9l8 5v7H2z" fill="currentColor"/></svg>
+        <span>Производство</span>
+        <span class="te-dot" id="dot-prod" hidden></span>
+      </button>
+      <button class="te-nav-btn" data-tab="market" type="button">
+        <svg viewBox="0 0 24 24" class="nav-svg"><path d="M3 3h18v4H3V3zm1 6h16l-1.5 11h-13L4 9z" fill="currentColor"/></svg>
+        <span>Рынок</span>
+      </button>
+      <button class="te-nav-btn" data-tab="trade" type="button">
+        <svg viewBox="0 0 24 24" class="nav-svg"><path d="M3 17l3-9h12l3 9H3zm2 2h14v2H5v-2z" fill="currentColor"/></svg>
+        <span>Торговля</span>
+        <span class="te-dot" id="dot-trade" hidden></span>
+      </button>
+      <button class="te-nav-btn" data-tab="alliance" type="button">
+        <svg viewBox="0 0 24 24" class="nav-svg"><path d="M12 2l3 6 6 .9-4.5 4.4 1 6.2L12 16.5l-5.5 3 1-6.2L3 8.9 9 8l3-6z" fill="currentColor"/></svg>
+        <span>Союз</span>
+      </button>
+    </nav>
 
-    <div id="toast-box" class="toast-box" aria-live="polite"></div>
+    <div id="te-toast-box" class="te-toast-box" aria-live="polite"></div>
   </div>
 
-  <script type="module" src="js/main.js?v=wc1"></script>
+  <script type="module" src="js/main.js?v=te1"></script>
 </body>
 </html>
