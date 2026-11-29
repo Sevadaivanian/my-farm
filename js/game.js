@@ -1,6 +1,8 @@
 import {
+  ACHIEVEMENTS,
   ALL_SELLABLE_ORDER,
   APPLE_COOLDOWN_MS,
+  CAT_UPGRADE_COSTS,
   CHICKEN_COOLDOWN_MS,
   CROPS,
   CROP_ORDER,
@@ -74,6 +76,10 @@ export function createInitialState(now = Date.now()) {
     coins: 1000,
     fertilizers: 2,
     superWateringCan: false,
+    catLevel: 0,
+    weather: { type: 'sunny', endsAt: 0, nextAt: now + 40 * 1000 },
+    stats: { harvested: 0, ordersDone: 0, coinsEarned: 0, plotsUnlocked: 2 },
+    claimedAchievements: {},
     soundEnabled: true,
     onboardingStep: 0,
     inventory,
@@ -134,6 +140,9 @@ export class FarmGame {
         inventory: { ...base.inventory, ...(saved.inventory || {}) },
         seeds: { ...base.seeds, ...(saved.seeds || {}) },
         streak: { ...base.streak, ...(saved.streak || {}) },
+        stats: { ...base.stats, ...(saved.stats || {}), plotsUnlocked: (saved.plots || base.plots).length },
+        claimedAchievements: saved.claimedAchievements || {},
+        weather: saved.weather || base.weather,
         dailyQuests: saved.dailyQuests || base.dailyQuests,
         orders: Array.isArray(saved.orders) && saved.orders.length > 0 ? saved.orders : base.orders,
       };
@@ -212,7 +221,8 @@ export class FarmGame {
   }
 
   addXp(amount) {
-    this.state.xp += amount;
+    const mult = this.getWeatherType() === 'rainbow' ? 2 : 1;
+    this.state.xp += amount * mult;
     let leveledUp = false;
     while (this.state.xp >= xpForLevel(this.state.level)) {
       this.state.xp -= xpForLevel(this.state.level);
@@ -352,6 +362,7 @@ export class FarmGame {
     const crop = CROPS[plot.cropId];
     const yieldAmount = this.getYieldAmount();
     this.state.inventory[crop.id] = (this.state.inventory[crop.id] || 0) + yieldAmount;
+    this.state.stats.harvested = (this.state.stats.harvested || 0) + yieldAmount;
     const leveledUp = this.addXp(crop.xp);
 
     plot.cropId = null;
@@ -376,6 +387,7 @@ export class FarmGame {
         const crop = CROPS[plot.cropId];
         const yieldAmount = this.getYieldAmount();
         this.state.inventory[crop.id] = (this.state.inventory[crop.id] || 0) + yieldAmount;
+        this.state.stats.harvested = (this.state.stats.harvested || 0) + yieldAmount;
         items.push({ cropId: crop.id, amount: yieldAmount });
         totalXp += crop.xp;
         if (this.addXp(crop.xp)) leveledUp = true;
@@ -402,9 +414,10 @@ export class FarmGame {
     if (owned <= 0) return { ok: false, reason: 'Нет на складе' };
 
     const sellCount = Math.min(owned, amount);
-    const earned = sellCount * price;
+    const earned = Math.round(sellCount * price * this.getCatBonusMultiplier());
     this.state.inventory[itemId] -= sellCount;
     this.state.coins += earned;
+    this.state.stats.coinsEarned = (this.state.stats.coinsEarned || 0) + earned;
 
     this.incrementQuest('trade', 1);
     sound.playCoin();
@@ -428,12 +441,14 @@ export class FarmGame {
 
     if (totalSold === 0) return { ok: false, reason: 'Склад пуст' };
 
-    this.state.coins += totalEarned;
+    const finalEarned = Math.round(totalEarned * this.getCatBonusMultiplier());
+    this.state.coins += finalEarned;
+    this.state.stats.coinsEarned = (this.state.stats.coinsEarned || 0) + finalEarned;
     this.incrementQuest('trade', 1);
     sound.playCoin();
     telegram.haptic('success');
-    this.emit({ type: 'sellAll', totalSold, totalEarned });
-    return { ok: true, totalSold, totalEarned };
+    this.emit({ type: 'sellAll', totalSold, totalEarned: finalEarned });
+    return { ok: true, totalSold, totalEarned: finalEarned };
   }
 
   // Orders board
@@ -455,7 +470,10 @@ export class FarmGame {
       this.state.inventory[id] -= qty;
     }
 
-    this.state.coins += order.rewardCoins;
+    const rewardCoins = Math.round(order.rewardCoins * this.getCatBonusMultiplier());
+    this.state.coins += rewardCoins;
+    this.state.stats.coinsEarned = (this.state.stats.coinsEarned || 0) + rewardCoins;
+    this.state.stats.ordersDone = (this.state.stats.ordersDone || 0) + 1;
     const leveledUp = this.addXp(order.rewardXp);
     this.state.orders[idx] = generateOrder(this.state.level, idx);
     this.incrementQuest('trade', 1);
@@ -463,8 +481,8 @@ export class FarmGame {
 
     sound.playCoin();
     telegram.haptic('success');
-    this.emit({ type: 'order', rewardCoins: order.rewardCoins, rewardXp: order.rewardXp, leveledUp });
-    return { ok: true, rewardCoins: order.rewardCoins, rewardXp: order.rewardXp, leveledUp };
+    this.emit({ type: 'order', rewardCoins, rewardXp: order.rewardXp, leveledUp });
+    return { ok: true, rewardCoins, rewardXp: order.rewardXp, leveledUp };
   }
 
   // Apple tree
@@ -629,6 +647,7 @@ export class FarmGame {
       durationMs: 0,
       watered: false,
     });
+    this.state.stats.plotsUnlocked = this.state.plots.length;
 
     sound.playLevelUp();
     telegram.haptic('success');
@@ -656,6 +675,94 @@ export class FarmGame {
     telegram.haptic('success');
     this.emit({ type: 'bonus', reward });
     return { ok: true, reward };
+  }
+
+  // Cat helper
+  getCatBonusMultiplier() {
+    return 1 + (this.state.catLevel || 0) * 0.05;
+  }
+
+  getCatNextCost() {
+    const lvl = this.state.catLevel || 0;
+    return lvl < CAT_UPGRADE_COSTS.length ? CAT_UPGRADE_COSTS[lvl] : null;
+  }
+
+  upgradeCat() {
+    const cost = this.getCatNextCost();
+    if (cost === null) return { ok: false, reason: 'Котик уже максимального уровня!' };
+    if (this.state.coins < cost) return { ok: false, reason: 'Недостаточно монет' };
+
+    this.state.coins -= cost;
+    this.state.catLevel = (this.state.catLevel || 0) + 1;
+    sound.playLevelUp();
+    telegram.haptic('success');
+    this.emit({ type: 'catUpgrade', catLevel: this.state.catLevel });
+    return { ok: true, catLevel: this.state.catLevel };
+  }
+
+  // Weather & passive environment tick
+  getWeatherType(now = Date.now()) {
+    const w = this.state.weather;
+    if (!w || w.type === 'sunny') return 'sunny';
+    if (now >= w.endsAt) return 'sunny';
+    return w.type;
+  }
+
+  tickEnvironment(now = Date.now()) {
+    let changed = false;
+    const w = this.state.weather || { type: 'sunny', endsAt: 0, nextAt: now + 40000 };
+
+    if (w.type !== 'sunny' && now >= w.endsAt) {
+      this.state.weather = { type: 'sunny', endsAt: 0, nextAt: now + 75 * 1000 };
+      changed = true;
+    } else if (w.type === 'sunny' && now >= (w.nextAt || 0)) {
+      const nextType = Math.random() < 0.55 ? 'rain' : 'rainbow';
+      this.state.weather = { type: nextType, endsAt: now + 45 * 1000, nextAt: 0 };
+      changed = true;
+    }
+
+    if (this.getWeatherType(now) === 'rain') {
+      this.state.plots.forEach((_, idx) => {
+        const res = this.waterPlot(idx);
+        if (res.ok) changed = true;
+      });
+    }
+
+    if ((this.state.catLevel || 0) >= 3 && this.canHarvestApples(now)) {
+      this.harvestApples();
+      changed = true;
+    }
+    if ((this.state.catLevel || 0) >= 5 && this.getChickenStatus(now).status === 'ready') {
+      this.collectEggs();
+      changed = true;
+    }
+
+    return changed;
+  }
+
+  // Achievements
+  hasClaimableAchievement() {
+    return ACHIEVEMENTS.some(
+      (a) => !this.state.claimedAchievements?.[a.id] && (this.state.stats?.[a.stat] || 0) >= a.target
+    );
+  }
+
+  claimAchievement(id) {
+    const ach = ACHIEVEMENTS.find((a) => a.id === id);
+    if (!ach) return { ok: false, reason: 'Не найдено' };
+    if (this.state.claimedAchievements?.[id]) return { ok: false, reason: 'Уже получено' };
+    if ((this.state.stats?.[ach.stat] || 0) < ach.target) return { ok: false, reason: 'Ещё не выполнено' };
+
+    this.state.claimedAchievements[id] = true;
+    this.state.coins += ach.rewardCoins;
+    if (ach.rewardFertilizer) {
+      this.state.fertilizers = (this.state.fertilizers || 0) + ach.rewardFertilizer;
+    }
+    const leveledUp = this.addXp(ach.rewardXp);
+    sound.playLevelUp();
+    telegram.haptic('success');
+    this.emit({ type: 'achievement', id, leveledUp });
+    return { ok: true, ach, leveledUp };
   }
 
   reset() {

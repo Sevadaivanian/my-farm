@@ -106,6 +106,15 @@ export const QUEST_TEMPLATES = [
   { id: 'trade', title: 'Продать урожай / выполнить заказ', target: 2, rewardCoins: 110, rewardXp: 30, rewardFertilizer: 0 },
 ];
 
+export const CAT_UPGRADE_COSTS = [150, 300, 500, 800, 1200];
+
+export const ACHIEVEMENTS = [
+  { id: 'harvester', title: 'Первые плоды', desc: 'Собрать 15 ед. урожая', stat: 'harvested', target: 15, rewardCoins: 120, rewardXp: 25, rewardFertilizer: 1 },
+  { id: 'orders', title: 'Любимец соседей', desc: 'Выполнить 3 заказа', stat: 'ordersDone', target: 3, rewardCoins: 220, rewardXp: 50, rewardFertilizer: 0 },
+  { id: 'rich', title: 'Богатый фермер', desc: 'Заработать 2000 монет', stat: 'coinsEarned', target: 2000, rewardCoins: 300, rewardXp: 60, rewardFertilizer: 1 },
+  { id: 'landlord', title: 'Большой участок', desc: 'Открыть все 4 грядки', stat: 'plotsUnlocked', target: 4, rewardCoins: 500, rewardXp: 100, rewardFertilizer: 1 },
+];
+
 export const PLOT_UNLOCK_COSTS = [0, 0, 350, 750];
 
 export const FERTILIZER_PRICE = 30;
