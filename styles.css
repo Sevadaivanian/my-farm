@@ -1523,3 +1523,18 @@ body {
   top: 3px;
   right: 6px;
 }
+
+
+/* Ensure fields screen never clips on shorter Telegram Desktop windows */
+#screen-fields {
+  overflow-y: auto;
+  justify-content: flex-start;
+}
+
+.plots-grid.is-compact .plot-card {
+  min-height: 84px;
+}
+
+.plots-grid.is-compact .plot-soil {
+  min-height: 72px;
+}
