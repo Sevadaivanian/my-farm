@@ -1052,3 +1052,104 @@ body {
   border-color: #9e6500;
   color: #4d2c00;
 }
+
+
+/* Ambient drifting clouds */
+.sky-cloud {
+  position: absolute;
+  top: 4%;
+  width: 110px;
+  height: 34px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.35);
+  filter: blur(1px);
+  pointer-events: none;
+}
+
+.sky-cloud::before,
+.sky-cloud::after {
+  content: '';
+  position: absolute;
+  border-radius: 50%;
+  background: inherit;
+}
+
+.sky-cloud::before {
+  width: 52px;
+  height: 46px;
+  top: -18px;
+  left: 16px;
+}
+
+.sky-cloud::after {
+  width: 40px;
+  height: 36px;
+  top: -12px;
+  right: 16px;
+}
+
+.cloud-1 {
+  animation: driftCloud 36s linear infinite;
+}
+
+.cloud-2 {
+  top: 11%;
+  transform: scale(0.75);
+  opacity: 0.7;
+  animation: driftCloud 48s linear infinite -20s;
+}
+
+@keyframes driftCloud {
+  from { left: -140px; }
+  to { left: calc(100% + 40px); }
+}
+
+/* Plot growth progress bar */
+.plot-progress-track {
+  width: 100%;
+  height: 4px;
+  background: rgba(0, 0, 0, 0.45);
+  border-radius: 999px;
+  overflow: hidden;
+  margin-top: 3px;
+}
+
+.plot-progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #a6ff4d 0%, #44c416 100%);
+  border-radius: 999px;
+  transition: width 0.5s linear;
+}
+
+/* Onboarding tip banner */
+.onboarding-banner {
+  position: relative;
+  z-index: 6;
+  margin: 4px 10px 0;
+  padding: 6px 10px;
+  border-radius: 12px;
+  background: rgba(24, 16, 6, 0.88);
+  border: 2px solid #e29d4c;
+  color: #fff6df;
+  font-size: 12px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+}
+
+.onboarding-banner[hidden] {
+  display: none;
+}
+
+.onboarding-close {
+  background: transparent;
+  border: none;
+  color: #ffd388;
+  font-weight: 900;
+  font-size: 14px;
+  cursor: pointer;
+  padding: 0 4px;
+}

@@ -13,7 +13,10 @@
 <body>
   <div id="app" class="game-shell">
     <!-- Background artwork -->
-    <div class="farm-backdrop" aria-hidden="true"></div>
+    <div class="farm-backdrop" aria-hidden="true">
+      <div class="sky-cloud cloud-1"></div>
+      <div class="sky-cloud cloud-2"></div>
+    </div>
 
     <!-- Top HUD -->
     <header class="top-hud">
@@ -80,6 +83,12 @@
       </button>
       <button class="quick-pill quick-sound" id="btn-sound" type="button" aria-label="Звук">🔊</button>
     </nav>
+
+    <!-- Onboarding Tip Banner -->
+    <div id="onboarding-banner" class="onboarding-banner" hidden>
+      <span id="onboarding-text"></span>
+      <button id="onboarding-close" class="onboarding-close" type="button" aria-label="Скрыть подсказку">✕</button>
+    </div>
 
     <!-- Interactive Scenery Hotspots (Cat, Chicken, Apple Tree, Barn) -->
     <div class="scenery-hotspots">

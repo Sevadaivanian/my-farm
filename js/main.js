@@ -34,6 +34,9 @@ const els = {
   chickenBadge: document.getElementById('chicken-badge'),
   appleBadge: document.getElementById('apple-badge'),
   soundBtn: document.getElementById('btn-sound'),
+  onboardingBanner: document.getElementById('onboarding-banner'),
+  onboardingText: document.getElementById('onboarding-text'),
+  onboardingClose: document.getElementById('onboarding-close'),
   modalBackdrop: document.getElementById('modal-backdrop'),
   modalTitle: document.getElementById('modal-title'),
   modalBody: document.getElementById('modal-body'),
@@ -103,6 +106,19 @@ function renderHUD() {
   } else {
     els.chickenBadge.hidden = true;
   }
+
+  const obStep = game.state.onboardingStep || 0;
+  const obTips = [
+    '💡 Шаг 1/3: Нажмите на «Свободную грядку» или «Посадить», чтобы вырастить урожай!',
+    '💡 Шаг 2/3: Нажмите на растущую грядку для полива 💧 (ускоряет рост ×2) или соберите готовое!',
+    '💡 Шаг 3/3: Откройте «📋 Заказы» — соседи платят на 45% больше монет!',
+  ];
+  if (obStep < 3) {
+    els.onboardingText.textContent = obTips[obStep];
+    els.onboardingBanner.hidden = false;
+  } else {
+    els.onboardingBanner.hidden = true;
+  }
 }
 
 function renderPlots() {
@@ -140,6 +156,7 @@ function renderPlots() {
           ? `<button class="plot-fert-btn" type="button" data-fert-plot="${index}" title="Ускорить удобрением">🧪 ×${game.state.fertilizers}</button>`
           : '';
 
+      const pct = Math.round(info.progress * 100);
       const pillHtml =
         info.status === 'ready'
           ? '<div class="plot-status-pill ready">✨ Готово! Собрать</div>'
@@ -150,6 +167,9 @@ function renderPlots() {
                 <span>${crop.name}</span>
               </span>
               <span class="plot-pill-timer" data-timer-plot="${index}">🕒 ${formatTime(info.remainingMs)}</span>
+            </div>
+            <div class="plot-progress-track">
+              <div class="plot-progress-fill" data-progress-plot="${index}" style="width: ${pct}%"></div>
             </div>
           `;
 
@@ -409,6 +429,26 @@ function renderActiveModal() {
         });
       }
       actions.appendChild(btn);
+
+      const emptyCount = game.getEmptyPlotIndices().length;
+      if (!locked && emptyCount >= 2) {
+        const allBtn = document.createElement('button');
+        allBtn.type = 'button';
+        allBtn.className = 'pill-btn orange';
+        allBtn.textContent = `Все пустые (×${emptyCount})`;
+        allBtn.addEventListener('click', () => {
+          const res = game.plantAllEmpty(cropId);
+          if (res.ok) {
+            game.advanceOnboarding(1);
+            closeModal();
+            showToast(`Засажено грядок: ${res.planted} (${crop.name})`);
+          } else {
+            showToast(res.reason);
+          }
+        });
+        actions.appendChild(allBtn);
+      }
+
       els.modalBody.appendChild(row);
     }
     return;
@@ -877,6 +917,8 @@ document.getElementById('hotspot-apple-tree').addEventListener('click', (e) => {
 
 document.getElementById('hotspot-barn').addEventListener('click', openKitchenModal);
 
+els.onboardingClose.addEventListener('click', () => game.advanceOnboarding(3));
+
 els.modalClose.addEventListener('click', closeModal);
 els.modalBackdrop.addEventListener('click', (e) => {
   if (e.target === els.modalBackdrop) closeModal();
@@ -892,6 +934,8 @@ setInterval(() => {
     const timerEl = els.plotsGrid.querySelector(`[data-timer-plot="${index}"]`);
     if (info.status === 'growing' && timerEl) {
       timerEl.textContent = `🕒 ${formatTime(info.remainingMs)}`;
+      const progEl = els.plotsGrid.querySelector(`[data-progress-plot="${index}"]`);
+      if (progEl) progEl.style.width = `${Math.round(info.progress * 100)}%`;
     } else if (info.status === 'ready' && timerEl) {
       needsFullRender = true;
     }

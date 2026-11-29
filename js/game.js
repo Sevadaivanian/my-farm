@@ -75,6 +75,7 @@ export function createInitialState(now = Date.now()) {
     fertilizers: 2,
     superWateringCan: false,
     soundEnabled: true,
+    onboardingStep: 0,
     inventory,
     seeds,
     lastBonusAt: 0,
@@ -184,6 +185,32 @@ export class FarmGame {
     return this.state.plots.findIndex((p) => p.unlocked && !p.cropId);
   }
 
+  getEmptyPlotIndices() {
+    return this.state.plots
+      .map((p, idx) => (p.unlocked && !p.cropId ? idx : -1))
+      .filter((idx) => idx !== -1);
+  }
+
+  plantAllEmpty(cropId) {
+    const emptyIndices = this.getEmptyPlotIndices();
+    if (emptyIndices.length === 0) return { ok: false, reason: 'Нет свободных грядок' };
+    let planted = 0;
+    for (const idx of emptyIndices) {
+      const res = this.plant(idx, cropId, true);
+      if (!res.ok) break;
+      planted += 1;
+    }
+    if (planted === 0) return { ok: false, reason: 'Недостаточно монет или семян' };
+    return { ok: true, planted };
+  }
+
+  advanceOnboarding(toStep) {
+    if ((this.state.onboardingStep || 0) < toStep) {
+      this.state.onboardingStep = toStep;
+      this.emit({ type: 'onboarding' });
+    }
+  }
+
   addXp(amount) {
     this.state.xp += amount;
     let leveledUp = false;
@@ -263,6 +290,7 @@ export class FarmGame {
     plot.watered = false;
 
     this.incrementQuest('plant', 1);
+    if ((this.state.onboardingStep || 0) < 1) this.state.onboardingStep = 1;
     sound.playPlant();
     telegram.haptic('medium');
     this.emit({ type: 'plant', plotIndex, cropId });
@@ -286,6 +314,7 @@ export class FarmGame {
     plot.watered = true;
 
     this.incrementQuest('water', 1);
+    if ((this.state.onboardingStep || 0) < 2) this.state.onboardingStep = 2;
     sound.playWater();
     telegram.haptic('light');
     this.emit({ type: 'water', plotIndex });
@@ -430,6 +459,7 @@ export class FarmGame {
     const leveledUp = this.addXp(order.rewardXp);
     this.state.orders[idx] = generateOrder(this.state.level, idx);
     this.incrementQuest('trade', 1);
+    if ((this.state.onboardingStep || 0) < 3) this.state.onboardingStep = 3;
 
     sound.playCoin();
     telegram.haptic('success');
