@@ -1,9 +1,13 @@
 // Crop, produce, recipe, booster, and quest definitions
 import {
+  ANIMALS_CONFIG,
+  ANIMAL_HOUSES_CONFIG,
+  BUILDINGS_CONFIG,
   CROPS_CONFIG,
   CROP_ORDER as SHARED_CROP_ORDER,
   INITIAL_ECONOMY,
   PLOT_UNLOCK_COSTS as SHARED_PLOT_COSTS,
+  PRODUCTION_RECIPES_CONFIG,
   XP_REWARDS,
   getStageTitle,
   getXpForLevel,
@@ -12,7 +16,15 @@ import {
 export const CROPS = CROPS_CONFIG;
 export const CROP_ORDER = SHARED_CROP_ORDER;
 export const PLOT_UNLOCK_COSTS = SHARED_PLOT_COSTS;
-export { INITIAL_ECONOMY, XP_REWARDS, getStageTitle };
+export {
+  ANIMALS_CONFIG,
+  ANIMAL_HOUSES_CONFIG,
+  BUILDINGS_CONFIG,
+  INITIAL_ECONOMY,
+  PRODUCTION_RECIPES_CONFIG,
+  XP_REWARDS,
+  getStageTitle,
+};
 
 export function xpForLevel(level) {
   return getXpForLevel(level);
@@ -23,29 +35,38 @@ export const EXTRA_ITEMS = {
   egg: { id: 'egg', name: 'Яйцо', sellPrice: 65, icon: '🥚' },
   milk: { id: 'milk', name: 'Молоко', sellPrice: 80, icon: '🥛' },
   wool: { id: 'wool', name: 'Шерсть', sellPrice: 95, icon: '🧶' },
-  bread: { id: 'bread', name: 'Хлеб', sellPrice: 115, icon: '🍞' },
+  bacon: { id: 'bacon', name: 'Бекон', sellPrice: 140, icon: '🥓' },
+  flour: { id: 'flour', name: 'Мука', sellPrice: 75, icon: '🌾' },
+  bread: { id: 'bread', name: 'Хлеб', sellPrice: 220, icon: '🍞' },
   cheese: { id: 'cheese', name: 'Сыр', sellPrice: 220, icon: '🧀' },
   draniki: { id: 'draniki', name: 'Драники', sellPrice: 240, icon: '🥞' },
   pie: { id: 'pie', name: 'Ябл. пирог', sellPrice: 260, icon: '🥧' },
   salad: { id: 'salad', name: 'Салат', sellPrice: 320, icon: '🥗' },
+  juice: { id: 'juice', name: 'Сок', sellPrice: 540, icon: '🧃' },
+  fabric: { id: 'fabric', name: 'Ткань', sellPrice: 340, icon: '🧵' },
   scarf: { id: 'scarf', name: 'Шарф', sellPrice: 360, icon: '🧣' },
 };
 
 export const ALL_SELLABLE_ORDER = [
   'carrot',
-  'potato',
-  'corn',
-  'tomato',
   'wheat',
+  'potato',
+  'tomato',
+  'strawberry',
+  'corn',
   'apple',
   'egg',
   'milk',
   'wool',
+  'bacon',
+  'flour',
   'bread',
   'cheese',
   'draniki',
   'pie',
   'salad',
+  'juice',
+  'fabric',
   'scarf',
 ];
 

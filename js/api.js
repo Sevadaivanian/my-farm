@@ -54,6 +54,15 @@ export const apiSellInventory = (itemId, amount, sellAll = false) =>
   apiPost('/api/inventory/sell', { itemId, amount, sellAll });
 export const apiUnlockPlot = () => apiPost('/api/farm/unlock-plot', {});
 
+// Stage 2: Animals & Production
+export const apiBuyAnimal = (animalType) => apiPost('/api/animals/buy', { animalType });
+export const apiFeedAnimal = (animalId) => apiPost('/api/animals/feed', { animalId });
+export const apiCollectAnimal = (animalId) => apiPost('/api/animals/collect', { animalId });
+export const apiUpgradeAnimalHouse = (houseId) => apiPost('/api/animals/upgrade-house', { houseId });
+export const apiBuildBuilding = (buildingId) => apiPost('/api/buildings/build', { buildingId });
+export const apiStartProduction = (recipeId) => apiPost('/api/production/start', { recipeId });
+export const apiCollectProduction = (jobId) => apiPost('/api/production/collect', { jobId });
+
 export async function syncLoadFromServer() {
   const initData = getInitData();
   if (!initData) return null;

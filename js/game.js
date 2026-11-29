@@ -1,16 +1,26 @@
 import {
+  apiBuildBuilding,
+  apiBuyAnimal,
   apiBuySeed,
+  apiCollectAnimal,
+  apiCollectProduction,
+  apiFeedAnimal,
   apiGetFarmState,
   apiHarvestCrop,
   apiPlantCrop,
   apiSellInventory,
+  apiStartProduction,
   apiUnlockPlot,
+  apiUpgradeAnimalHouse,
   apiWaterCrop,
 } from './api.js?v=20261129b';
 import {
   ACHIEVEMENTS,
   ALL_SELLABLE_ORDER,
+  ANIMALS_CONFIG,
+  ANIMAL_HOUSES_CONFIG,
   APPLE_COOLDOWN_MS,
+  BUILDINGS_CONFIG,
   CAT_UPGRADE_COSTS,
   CHICKEN_COOLDOWN_MS,
   COLLECTIONS,
@@ -19,6 +29,7 @@ import {
   CROP_ORDER,
   FERTILIZER_PRICE,
   PLOT_UNLOCK_COSTS,
+  PRODUCTION_RECIPES_CONFIG,
   QUEST_TEMPLATES,
   RECIPES,
   SHEEP_COOLDOWN_MS,
@@ -109,6 +120,13 @@ export function createInitialState(now = Date.now()) {
     chickenReady: false,
     cowFedAt: 0,
     sheepFedAt: 0,
+    animalHouses: [{ house_id: 'coop', level: 1, capacity: 2 }],
+    animals: [{ id: 1, houseId: 'coop', animalType: 'chicken', startTime: 0, readyTime: 0, status: 'hungry' }],
+    buildings: [
+      { building_id: 'mill', level: 1, unlocked: 1 },
+      { building_id: 'bakery', level: 1, unlocked: 1 },
+    ],
+    productionQueue: [],
     streak: { count: 0, lastClaimDate: '' },
     dailyQuests: createDailyQuestsState(getTodayKey(now)),
     friendInviteClaimed: false,
@@ -207,9 +225,31 @@ export class FarmGame {
       this.state.seeds = { ...this.state.seeds, ...snap.seeds };
     }
     if (snap.inventory) {
-      for (const cropId of CROP_ORDER) {
-        this.state.inventory[cropId] = snap.inventory[cropId] || 0;
+      for (const id of ALL_SELLABLE_ORDER) {
+        if (snap.inventory[id] !== undefined) {
+          this.state.inventory[id] = snap.inventory[id];
+        }
       }
+    }
+    if (Array.isArray(snap.animalHouses)) {
+      this.state.animalHouses = snap.animalHouses;
+    }
+    if (Array.isArray(snap.animals)) {
+      this.state.animals = snap.animals.map((a) => ({
+        ...a,
+        startTime: a.startTime ? a.startTime + offset : 0,
+        readyTime: a.readyTime ? a.readyTime + offset : 0,
+      }));
+    }
+    if (Array.isArray(snap.buildings)) {
+      this.state.buildings = snap.buildings;
+    }
+    if (Array.isArray(snap.productionQueue)) {
+      this.state.productionQueue = snap.productionQueue.map((j) => ({
+        ...j,
+        startTime: j.startTime ? j.startTime + offset : 0,
+        readyTime: j.readyTime ? j.readyTime + offset : 0,
+      }));
     }
   }
 
@@ -761,6 +801,235 @@ export class FarmGame {
     telegram.haptic('success');
     this.emit({ type: 'gemSpeedup', animal });
     return { ok: true };
+  }
+
+  // Stage 2: Normalized Animals & Production Buildings
+  getAnimalHouse(houseId) {
+    return (this.state.animalHouses || []).find((h) => h.house_id === houseId) || null;
+  }
+
+  getAnimalStatusById(animal, now = Date.now()) {
+    if (!animal.startTime) return { status: 'hungry', remainingMs: 0 };
+    const rem = Math.max(0, (animal.readyTime || 0) - now);
+    return { status: rem === 0 ? 'ready' : 'producing', remainingMs: rem };
+  }
+
+  buyAnimal(animalType) {
+    const cfg = ANIMALS_CONFIG[animalType];
+    if (!cfg) return { ok: false, reason: 'Неизвестное животное' };
+    if (this.state.level < cfg.minLevel) return { ok: false, reason: `Нужен ${cfg.minLevel} уровень` };
+    if (this.state.coins < cfg.buyPrice) return { ok: false, reason: 'Недостаточно монет' };
+
+    const houseCfg = ANIMAL_HOUSES_CONFIG[cfg.houseId];
+    let house = this.getAnimalHouse(cfg.houseId);
+    if (!house) {
+      house = { house_id: cfg.houseId, level: 1, capacity: houseCfg.baseCapacity };
+      this.state.animalHouses = [...(this.state.animalHouses || []), house];
+    }
+    const countInHouse = (this.state.animals || []).filter((a) => a.houseId === cfg.houseId).length;
+    if (countInHouse >= house.capacity) {
+      return { ok: false, reason: `Загон «${houseCfg.name}» полон! Улучшите помещение.` };
+    }
+
+    this.state.coins -= cfg.buyPrice;
+    const nextId = Math.max(0, ...(this.state.animals || []).map((a) => a.id || 0)) + 1;
+    this.state.animals = [
+      ...(this.state.animals || []),
+      { id: nextId, houseId: cfg.houseId, animalType: cfg.id, startTime: 0, readyTime: 0, status: 'hungry' },
+    ];
+    sound.playCoin();
+    telegram.haptic('success');
+    this.emit({ type: 'buyAnimal', animalType });
+    apiBuyAnimal(animalType).then((snap) => {
+      if (snap?.ok) {
+        this.applyServerSnapshot(snap);
+        this.emit({ type: 'serverSync' });
+      }
+    });
+    return { ok: true };
+  }
+
+  feedAnimalById(animalId) {
+    const animal = (this.state.animals || []).find((a) => a.id === animalId);
+    if (!animal) return { ok: false, reason: 'Животное не найдено' };
+    if (animal.startTime > 0) return { ok: false, reason: 'Животное уже накормлено' };
+    const cfg = ANIMALS_CONFIG[animal.animalType];
+    if ((this.state.inventory[cfg.feedId] || 0) < cfg.feedAmount) {
+      return { ok: false, reason: `Нужно ${cfg.feedAmount} ${CROPS[cfg.feedId]?.name || cfg.feedId}` };
+    }
+
+    const now = Date.now();
+    this.state.inventory[cfg.feedId] -= cfg.feedAmount;
+    animal.startTime = now;
+    animal.readyTime = now + cfg.intervalSeconds * 1000;
+    animal.status = 'producing';
+
+    sound.playPlant();
+    telegram.haptic('light');
+    this.emit({ type: 'feedAnimal', animalId });
+    apiFeedAnimal(animalId).then((snap) => {
+      if (snap?.ok) {
+        this.applyServerSnapshot(snap);
+        this.emit({ type: 'serverSync' });
+      }
+    });
+    return { ok: true };
+  }
+
+  collectAnimalById(animalId) {
+    const animal = (this.state.animals || []).find((a) => a.id === animalId);
+    const now = Date.now();
+    if (!animal || !animal.startTime || now < animal.readyTime) {
+      return { ok: false, reason: 'Продукция ещё не готова' };
+    }
+    const cfg = ANIMALS_CONFIG[animal.animalType];
+    if (this.getBarnUsed() + cfg.productAmount > (this.state.barnCapacity || 60)) {
+      return { ok: false, reason: 'Амбар переполнен!' };
+    }
+
+    this.state.inventory[cfg.productId] = (this.state.inventory[cfg.productId] || 0) + cfg.productAmount;
+    animal.startTime = 0;
+    animal.readyTime = 0;
+    animal.status = 'hungry';
+    const leveledUp = this.addXp(XP_REWARDS.animalProduce);
+    const dropped = this.tryDropCollectionItem(0.3);
+
+    sound.playHarvest();
+    telegram.haptic('success');
+    this.emit({ type: 'collectAnimal', animalId, leveledUp, dropped });
+    apiCollectAnimal(animalId).then((snap) => {
+      if (snap?.ok) {
+        this.applyServerSnapshot(snap);
+        this.emit({ type: 'serverSync' });
+      }
+    });
+    return { ok: true, leveledUp, dropped };
+  }
+
+  upgradeAnimalHouse(houseId) {
+    const houseCfg = ANIMAL_HOUSES_CONFIG[houseId];
+    if (!houseCfg) return { ok: false, reason: 'Неизвестное помещение' };
+    if (this.state.level < houseCfg.minLevel) return { ok: false, reason: `Нужен ${houseCfg.minLevel} уровень` };
+
+    let house = this.getAnimalHouse(houseId);
+    const curLvl = house?.level || 0;
+    if (curLvl >= houseCfg.maxLevel) return { ok: false, reason: 'Макс. уровень' };
+    const cost = houseCfg.upgradeBaseCost * (curLvl + 1);
+    if (this.state.coins < cost) return { ok: false, reason: 'Недостаточно монет' };
+
+    this.state.coins -= cost;
+    if (!house) {
+      house = { house_id: houseId, level: 1, capacity: houseCfg.baseCapacity };
+      this.state.animalHouses = [...(this.state.animalHouses || []), house];
+    } else {
+      house.level += 1;
+      house.capacity += 2;
+    }
+
+    sound.playLevelUp();
+    telegram.haptic('success');
+    this.emit({ type: 'upgradeHouse', houseId });
+    apiUpgradeAnimalHouse(houseId).then((snap) => {
+      if (snap?.ok) {
+        this.applyServerSnapshot(snap);
+        this.emit({ type: 'serverSync' });
+      }
+    });
+    return { ok: true };
+  }
+
+  isBuildingUnlocked(buildingId) {
+    return (this.state.buildings || []).some((b) => b.building_id === buildingId && b.unlocked);
+  }
+
+  buildBuilding(buildingId) {
+    const cfg = BUILDINGS_CONFIG[buildingId];
+    if (!cfg) return { ok: false, reason: 'Неизвестное здание' };
+    if (this.state.level < cfg.minLevel) return { ok: false, reason: `Нужен ${cfg.minLevel} уровень` };
+    if (this.isBuildingUnlocked(buildingId)) return { ok: false, reason: 'Уже построено' };
+    if (this.state.coins < cfg.buildCost) return { ok: false, reason: 'Недостаточно монет' };
+
+    this.state.coins -= cfg.buildCost;
+    this.state.buildings = [...(this.state.buildings || []), { building_id: buildingId, level: 1, unlocked: 1 }];
+    sound.playLevelUp();
+    telegram.haptic('success');
+    this.emit({ type: 'buildBuilding', buildingId });
+    apiBuildBuilding(buildingId).then((snap) => {
+      if (snap?.ok) {
+        this.applyServerSnapshot(snap);
+        this.emit({ type: 'serverSync' });
+      }
+    });
+    return { ok: true };
+  }
+
+  startProduction(recipeId) {
+    const recipe = PRODUCTION_RECIPES_CONFIG.find((r) => r.id === recipeId);
+    if (!recipe) return { ok: false, reason: 'Рецепт не найден' };
+    if (this.state.level < recipe.minLevel) return { ok: false, reason: `Нужен ${recipe.minLevel} уровень` };
+    if (!this.isBuildingUnlocked(recipe.buildingId)) return { ok: false, reason: 'Сначала постройте здание!' };
+
+    for (const [id, qty] of Object.entries(recipe.ingredients)) {
+      if ((this.state.inventory[id] || 0) < qty) {
+        return { ok: false, reason: 'Не хватает ресурсов на складе' };
+      }
+    }
+    for (const [id, qty] of Object.entries(recipe.ingredients)) {
+      this.state.inventory[id] -= qty;
+    }
+
+    const now = Date.now();
+    const nextId = Math.max(0, ...(this.state.productionQueue || []).map((j) => j.id || 0)) + 1;
+    this.state.productionQueue = [
+      ...(this.state.productionQueue || []),
+      {
+        id: nextId,
+        buildingId: recipe.buildingId,
+        recipeId: recipe.id,
+        outputId: recipe.outputId,
+        outputAmount: recipe.outputAmount,
+        startTime: now,
+        readyTime: now + recipe.durationSeconds * 1000,
+        status: 'producing',
+      },
+    ];
+
+    sound.playPlant();
+    telegram.haptic('light');
+    this.emit({ type: 'startProduction', recipeId });
+    apiStartProduction(recipeId).then((snap) => {
+      if (snap?.ok) {
+        this.applyServerSnapshot(snap);
+        this.emit({ type: 'serverSync' });
+      }
+    });
+    return { ok: true };
+  }
+
+  collectProduction(jobId) {
+    const now = Date.now();
+    const idx = (this.state.productionQueue || []).findIndex((j) => j.id === jobId);
+    if (idx === -1) return { ok: false, reason: 'Заказ производства не найден' };
+    const job = this.state.productionQueue[idx];
+    if (now < job.readyTime) return { ok: false, reason: 'Ещё готовится' };
+    if (this.getBarnUsed() + job.outputAmount > (this.state.barnCapacity || 60)) {
+      return { ok: false, reason: 'Амбар переполнен!' };
+    }
+
+    this.state.inventory[job.outputId] = (this.state.inventory[job.outputId] || 0) + job.outputAmount;
+    this.state.productionQueue.splice(idx, 1);
+    const leveledUp = this.addXp(XP_REWARDS.production);
+
+    sound.playHarvest();
+    telegram.haptic('success');
+    this.emit({ type: 'collectProduction', jobId, leveledUp });
+    apiCollectProduction(jobId).then((snap) => {
+      if (snap?.ok) {
+        this.applyServerSnapshot(snap);
+        this.emit({ type: 'serverSync' });
+      }
+    });
+    return { ok: true, leveledUp };
   }
 
   // Kitchen / Mill crafting

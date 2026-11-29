@@ -1,11 +1,15 @@
 // Cloudflare Worker backend for "Моя ферма" (Farm Empire) Telegram Mini App
 import {
+  ANIMALS_CONFIG,
+  ANIMAL_HOUSES_CONFIG,
+  BUILDINGS_CONFIG,
   CROPS_CONFIG,
   CROP_ORDER,
   INITIAL_ECONOMY,
   LEVEL_XP_TABLE,
   PLOT_UNLOCK_COSTS,
   PRESTIGE_XP_STEP,
+  PRODUCTION_RECIPES_CONFIG,
   XP_REWARDS,
   getXpForLevel,
 } from '../../shared/economy.js';
@@ -217,6 +221,23 @@ async function ensureNormalizedFarm(db, verified, now) {
     farm = await db.prepare('SELECT * FROM farms WHERE player_id = ?').bind(tgId).first();
   }
 
+  // Ensure Stage 2 starter animal house (coop + 1 chicken) and starter buildings (mill, bakery)
+  const coopRow = await db.prepare('SELECT house_id FROM animal_houses WHERE player_id = ? AND house_id = ?')
+    .bind(tgId, 'coop')
+    .first()
+    .catch(() => null);
+  if (!coopRow) {
+    await db.prepare(
+      `INSERT OR IGNORE INTO animal_houses (player_id, house_id, level, capacity) VALUES (?, 'coop', 1, 2)`
+    ).bind(tgId).run().catch(() => {});
+    await db.prepare(
+      `INSERT INTO animals (player_id, house_id, animal_type, start_time, ready_time, status) VALUES (?, 'coop', 'chicken', 0, 0, 'hungry')`
+    ).bind(tgId).run().catch(() => {});
+    await db.prepare(
+      `INSERT OR IGNORE INTO buildings (player_id, building_id, level, unlocked) VALUES (?, 'mill', 1, 1), (?, 'bakery', 1, 1)`
+    ).bind(tgId, tgId).run().catch(() => {});
+  }
+
   return { player, farm };
 }
 
@@ -258,6 +279,40 @@ async function buildFarmStateResponse(db, tgId, now) {
     else inventory[r.item_id] = (inventory[r.item_id] || 0) + r.quantity;
   }
 
+  const { results: houseRows } = await db.prepare(
+    'SELECT house_id, level, capacity FROM animal_houses WHERE player_id = ?'
+  ).bind(tgId).all().catch(() => ({ results: [] }));
+  const { results: animalRows } = await db.prepare(
+    'SELECT id, house_id, animal_type, start_time, ready_time, status FROM animals WHERE player_id = ? ORDER BY id ASC'
+  ).bind(tgId).all().catch(() => ({ results: [] }));
+  const { results: buildingRows } = await db.prepare(
+    'SELECT building_id, level, unlocked FROM buildings WHERE player_id = ?'
+  ).bind(tgId).all().catch(() => ({ results: [] }));
+  const { results: prodRows } = await db.prepare(
+    `SELECT id, building_id, recipe_id, output_id, output_amount, start_time, ready_time, status
+     FROM production_queue WHERE player_id = ? AND status != 'collected' ORDER BY id ASC`
+  ).bind(tgId).all().catch(() => ({ results: [] }));
+
+  const animals = (animalRows || []).map((a) => ({
+    id: a.id,
+    houseId: a.house_id,
+    animalType: a.animal_type,
+    startTime: a.start_time,
+    readyTime: a.ready_time,
+    status: !a.start_time ? 'hungry' : now >= a.ready_time ? 'ready' : 'producing',
+  }));
+
+  const productionQueue = (prodRows || []).map((j) => ({
+    id: j.id,
+    buildingId: j.building_id,
+    recipeId: j.recipe_id,
+    outputId: j.output_id,
+    outputAmount: j.output_amount,
+    startTime: j.start_time,
+    readyTime: j.ready_time,
+    status: now >= j.ready_time ? 'ready' : 'producing',
+  }));
+
   return {
     serverTime: now,
     player: {
@@ -274,6 +329,10 @@ async function buildFarmStateResponse(db, tgId, now) {
     plots,
     seeds,
     inventory,
+    animalHouses: houseRows || [],
+    animals,
+    buildings: buildingRows || [],
+    productionQueue,
   };
 }
 
@@ -299,6 +358,10 @@ export default {
         prestigeXpStep: PRESTIGE_XP_STEP,
         plotUnlockCosts: PLOT_UNLOCK_COSTS,
         crops: CROPS_CONFIG,
+        animalHouses: ANIMAL_HOUSES_CONFIG,
+        animals: ANIMALS_CONFIG,
+        buildings: BUILDINGS_CONFIG,
+        recipes: PRODUCTION_RECIPES_CONFIG,
       });
     }
 
@@ -622,6 +685,282 @@ export default {
 
       const state = await buildFarmStateResponse(env.DB, tgId, now);
       return jsonResponse({ ok: true, ...state });
+    }
+
+    // POST /api/animals/buy
+    if (url.pathname === '/api/animals/buy' && request.method === 'POST') {
+      const { player } = await ensureNormalizedFarm(env.DB, verified, now);
+      const cfg = ANIMALS_CONFIG[body.animalType];
+      if (!cfg) return jsonResponse({ ok: false, error: 'Неизвестное животное' }, 400);
+      if (player.level < cfg.minLevel) {
+        return jsonResponse({ ok: false, error: `Нужен ${cfg.minLevel} уровень` }, 400);
+      }
+      if (player.coins < cfg.buyPrice) return jsonResponse({ ok: false, error: 'Недостаточно монет' }, 400);
+
+      const houseCfg = ANIMAL_HOUSES_CONFIG[cfg.houseId];
+      let house = await env.DB.prepare('SELECT * FROM animal_houses WHERE player_id = ? AND house_id = ?')
+        .bind(tgId, cfg.houseId)
+        .first();
+      if (!house) {
+        await env.DB.prepare(
+          'INSERT INTO animal_houses (player_id, house_id, level, capacity) VALUES (?, ?, 1, ?)'
+        ).bind(tgId, cfg.houseId, houseCfg.baseCapacity).run();
+        house = { capacity: houseCfg.baseCapacity };
+      }
+
+      const cntRow = await env.DB.prepare('SELECT COUNT(*) AS cnt FROM animals WHERE player_id = ? AND house_id = ?')
+        .bind(tgId, cfg.houseId)
+        .first();
+      if (Number(cntRow?.cnt || 0) >= house.capacity) {
+        return jsonResponse({ ok: false, error: `Загон «${houseCfg.name}» заполнен! Улучшите помещение.` }, 400);
+      }
+
+      const newCoins = player.coins - cfg.buyPrice;
+      await env.DB.batch([
+        env.DB.prepare('UPDATE players SET coins = ?, updated_at = ? WHERE telegram_id = ?').bind(newCoins, now, tgId),
+        env.DB.prepare(
+          `INSERT INTO animals (player_id, house_id, animal_type, start_time, ready_time, status) VALUES (?, ?, ?, 0, 0, 'hungry')`
+        ).bind(tgId, cfg.houseId, cfg.id),
+        env.DB.prepare(
+          `INSERT INTO transactions (player_id, action_type, currency, amount, balance_after, meta_json, request_id, created_at)
+           VALUES (?, 'buy_animal', 'coins', ?, ?, ?, ?, ?)`
+        ).bind(tgId, -cfg.buyPrice, newCoins, JSON.stringify({ animalType: cfg.id }), requestId, now),
+      ]);
+
+      const state = await buildFarmStateResponse(env.DB, tgId, now);
+      return jsonResponse({ ok: true, ...state });
+    }
+
+    // POST /api/animals/feed
+    if (url.pathname === '/api/animals/feed' && request.method === 'POST') {
+      await ensureNormalizedFarm(env.DB, verified, now);
+      const animalId = Number(body.animalId);
+      const animal = await env.DB.prepare('SELECT * FROM animals WHERE id = ? AND player_id = ?')
+        .bind(animalId, tgId)
+        .first();
+      if (!animal) return jsonResponse({ ok: false, error: 'Животное не найдено' }, 404);
+      if (animal.start_time > 0) return jsonResponse({ ok: false, error: 'Животное уже накормлено' }, 400);
+
+      const cfg = ANIMALS_CONFIG[animal.animal_type];
+      const invRow = await env.DB.prepare(
+        `SELECT SUM(quantity) AS qty FROM inventory WHERE player_id = ? AND item_id = ? AND item_type != 'seed'`
+      ).bind(tgId, cfg.feedId).first();
+      if (Number(invRow?.qty || 0) < cfg.feedAmount) {
+        return jsonResponse({ ok: false, error: `Недостаточно корма (${cfg.feedId})` }, 400);
+      }
+
+      const readyTime = now + cfg.intervalSeconds * 1000;
+      await env.DB.batch([
+        env.DB.prepare(
+          `UPDATE inventory SET quantity = quantity - ? WHERE player_id = ? AND item_id = ? AND item_type = 'produce'`
+        ).bind(cfg.feedAmount, tgId, cfg.feedId),
+        env.DB.prepare(
+          `UPDATE animals SET start_time = ?, ready_time = ?, status = 'producing' WHERE id = ? AND player_id = ?`
+        ).bind(now, readyTime, animalId, tgId),
+      ]);
+
+      const state = await buildFarmStateResponse(env.DB, tgId, now);
+      return jsonResponse({ ok: true, ...state });
+    }
+
+    // POST /api/animals/collect
+    if (url.pathname === '/api/animals/collect' && request.method === 'POST') {
+      const { player, farm } = await ensureNormalizedFarm(env.DB, verified, now);
+      const animalId = Number(body.animalId);
+      const animal = await env.DB.prepare('SELECT * FROM animals WHERE id = ? AND player_id = ?')
+        .bind(animalId, tgId)
+        .first();
+      if (!animal || !animal.start_time || now < animal.ready_time) {
+        return jsonResponse({ ok: false, error: 'Продукция ещё не готова' }, 400);
+      }
+
+      const cfg = ANIMALS_CONFIG[animal.animal_type];
+      const usedRow = await env.DB.prepare(
+        `SELECT COALESCE(SUM(quantity), 0) AS total FROM inventory WHERE player_id = ? AND item_type != 'seed'`
+      ).bind(tgId).first();
+      if (Number(usedRow?.total || 0) + cfg.productAmount > farm.barn_capacity) {
+        return jsonResponse({ ok: false, error: 'Амбар переполнен!' }, 400);
+      }
+
+      const prog = applyXpAndLevel(player, XP_REWARDS.animalProduce);
+      const statements = [
+        env.DB.prepare('UPDATE players SET level = ?, xp = ?, coins = ?, updated_at = ? WHERE telegram_id = ?')
+          .bind(prog.level, prog.xp, prog.coins, now, tgId),
+        env.DB.prepare(
+          `INSERT INTO inventory (player_id, item_id, item_type, quantity) VALUES (?, ?, 'produce', ?)
+           ON CONFLICT(player_id, item_id, item_type) DO UPDATE SET quantity = quantity + ?`
+        ).bind(tgId, cfg.productId, cfg.productAmount, cfg.productAmount),
+        env.DB.prepare(
+          `UPDATE animals SET start_time = 0, ready_time = 0, status = 'hungry' WHERE id = ? AND player_id = ?`
+        ).bind(animalId, tgId),
+        env.DB.prepare(
+          `INSERT INTO transactions (player_id, action_type, currency, amount, balance_after, meta_json, request_id, created_at)
+           VALUES (?, 'collect_animal', 'xp', ?, ?, ?, ?, ?)`
+        ).bind(tgId, XP_REWARDS.animalProduce, prog.coins, JSON.stringify({ animalId, productId: cfg.productId }), requestId, now),
+      ];
+      if (prog.gemBonus > 0) {
+        statements.push(
+          env.DB.prepare('UPDATE farms SET gems = gems + ?, updated_at = ? WHERE player_id = ?').bind(prog.gemBonus, now, tgId)
+        );
+      }
+      await env.DB.batch(statements);
+
+      const state = await buildFarmStateResponse(env.DB, tgId, now);
+      return jsonResponse({ ok: true, leveledUp: prog.leveledUp, ...state });
+    }
+
+    // POST /api/animals/upgrade-house
+    if (url.pathname === '/api/animals/upgrade-house' && request.method === 'POST') {
+      const { player } = await ensureNormalizedFarm(env.DB, verified, now);
+      const houseCfg = ANIMAL_HOUSES_CONFIG[body.houseId];
+      if (!houseCfg) return jsonResponse({ ok: false, error: 'Неизвестное помещение' }, 400);
+      if (player.level < houseCfg.minLevel) {
+        return jsonResponse({ ok: false, error: `Нужен ${houseCfg.minLevel} уровень` }, 400);
+      }
+
+      const house = await env.DB.prepare('SELECT * FROM animal_houses WHERE player_id = ? AND house_id = ?')
+        .bind(tgId, houseCfg.id)
+        .first();
+      const curLevel = house?.level || 0;
+      if (curLevel >= houseCfg.maxLevel) {
+        return jsonResponse({ ok: false, error: 'Максимальный уровень помещения' }, 400);
+      }
+      const cost = houseCfg.upgradeBaseCost * (curLevel + 1);
+      if (player.coins < cost) return jsonResponse({ ok: false, error: 'Недостаточно монет' }, 400);
+
+      const newCoins = player.coins - cost;
+      const newCap = (house?.capacity || houseCfg.baseCapacity) + 2;
+      await env.DB.batch([
+        env.DB.prepare('UPDATE players SET coins = ?, updated_at = ? WHERE telegram_id = ?').bind(newCoins, now, tgId),
+        env.DB.prepare(
+          `INSERT INTO animal_houses (player_id, house_id, level, capacity) VALUES (?, ?, 1, ?)
+           ON CONFLICT(player_id, house_id) DO UPDATE SET level = level + 1, capacity = ?`
+        ).bind(tgId, houseCfg.id, houseCfg.baseCapacity, newCap),
+        env.DB.prepare(
+          `INSERT INTO transactions (player_id, action_type, currency, amount, balance_after, meta_json, request_id, created_at)
+           VALUES (?, 'upgrade_house', 'coins', ?, ?, ?, ?, ?)`
+        ).bind(tgId, -cost, newCoins, JSON.stringify({ houseId: houseCfg.id }), requestId, now),
+      ]);
+
+      const state = await buildFarmStateResponse(env.DB, tgId, now);
+      return jsonResponse({ ok: true, ...state });
+    }
+
+    // POST /api/buildings/build
+    if (url.pathname === '/api/buildings/build' && request.method === 'POST') {
+      const { player } = await ensureNormalizedFarm(env.DB, verified, now);
+      const bCfg = BUILDINGS_CONFIG[body.buildingId];
+      if (!bCfg) return jsonResponse({ ok: false, error: 'Неизвестное здание' }, 400);
+      if (player.level < bCfg.minLevel) {
+        return jsonResponse({ ok: false, error: `Нужен ${bCfg.minLevel} уровень` }, 400);
+      }
+      const existingB = await env.DB.prepare('SELECT * FROM buildings WHERE player_id = ? AND building_id = ?')
+        .bind(tgId, bCfg.id)
+        .first();
+      if (existingB?.unlocked) return jsonResponse({ ok: false, error: 'Здание уже построено' }, 400);
+      if (player.coins < bCfg.buildCost) return jsonResponse({ ok: false, error: 'Недостаточно монет' }, 400);
+
+      const newCoins = player.coins - bCfg.buildCost;
+      await env.DB.batch([
+        env.DB.prepare('UPDATE players SET coins = ?, updated_at = ? WHERE telegram_id = ?').bind(newCoins, now, tgId),
+        env.DB.prepare(
+          `INSERT INTO buildings (player_id, building_id, level, unlocked) VALUES (?, ?, 1, 1)
+           ON CONFLICT(player_id, building_id) DO UPDATE SET unlocked = 1`
+        ).bind(tgId, bCfg.id),
+        env.DB.prepare(
+          `INSERT INTO transactions (player_id, action_type, currency, amount, balance_after, meta_json, request_id, created_at)
+           VALUES (?, 'build', 'coins', ?, ?, ?, ?, ?)`
+        ).bind(tgId, -bCfg.buildCost, newCoins, JSON.stringify({ buildingId: bCfg.id }), requestId, now),
+      ]);
+
+      const state = await buildFarmStateResponse(env.DB, tgId, now);
+      return jsonResponse({ ok: true, ...state });
+    }
+
+    // POST /api/production/start
+    if (url.pathname === '/api/production/start' && request.method === 'POST') {
+      const { player } = await ensureNormalizedFarm(env.DB, verified, now);
+      const recipe = PRODUCTION_RECIPES_CONFIG.find((r) => r.id === body.recipeId);
+      if (!recipe) return jsonResponse({ ok: false, error: 'Рецепт не найден' }, 400);
+      if (player.level < recipe.minLevel) {
+        return jsonResponse({ ok: false, error: `Нужен ${recipe.minLevel} уровень` }, 400);
+      }
+
+      const bRow = await env.DB.prepare('SELECT unlocked FROM buildings WHERE player_id = ? AND building_id = ?')
+        .bind(tgId, recipe.buildingId)
+        .first();
+      if (!bRow?.unlocked) {
+        return jsonResponse({ ok: false, error: 'Сначала постройте здание!' }, 400);
+      }
+
+      const statements = [];
+      for (const [itemId, qty] of Object.entries(recipe.ingredients)) {
+        const invRow = await env.DB.prepare(
+          `SELECT quantity, item_type FROM inventory WHERE player_id = ? AND item_id = ? AND item_type != 'seed' AND quantity >= ?`
+        ).bind(tgId, itemId, qty).first();
+        if (!invRow) {
+          return jsonResponse({ ok: false, error: `Недостаточно: ${itemId}` }, 400);
+        }
+        statements.push(
+          env.DB.prepare(
+            `UPDATE inventory SET quantity = quantity - ? WHERE player_id = ? AND item_id = ? AND item_type = ?`
+          ).bind(qty, tgId, itemId, invRow.item_type)
+        );
+      }
+
+      const readyTime = now + recipe.durationSeconds * 1000;
+      statements.push(
+        env.DB.prepare(
+          `INSERT INTO production_queue (player_id, building_id, recipe_id, output_id, output_amount, start_time, ready_time, status)
+           VALUES (?, ?, ?, ?, ?, ?, ?, 'producing')`
+        ).bind(tgId, recipe.buildingId, recipe.id, recipe.outputId, recipe.outputAmount, now, readyTime)
+      );
+
+      await env.DB.batch(statements);
+      const state = await buildFarmStateResponse(env.DB, tgId, now);
+      return jsonResponse({ ok: true, ...state });
+    }
+
+    // POST /api/production/collect
+    if (url.pathname === '/api/production/collect' && request.method === 'POST') {
+      const { player, farm } = await ensureNormalizedFarm(env.DB, verified, now);
+      const jobId = Number(body.jobId);
+      const job = await env.DB.prepare(
+        `SELECT * FROM production_queue WHERE id = ? AND player_id = ? AND status != 'collected' AND ready_time <= ?`
+      ).bind(jobId, tgId, now).first();
+      if (!job) return jsonResponse({ ok: false, error: 'Товар ещё не готов' }, 400);
+
+      const usedRow = await env.DB.prepare(
+        `SELECT COALESCE(SUM(quantity), 0) AS total FROM inventory WHERE player_id = ? AND item_type != 'seed'`
+      ).bind(tgId).first();
+      if (Number(usedRow?.total || 0) + job.output_amount > farm.barn_capacity) {
+        return jsonResponse({ ok: false, error: 'Амбар переполнен!' }, 400);
+      }
+
+      const prog = applyXpAndLevel(player, XP_REWARDS.production);
+      const statements = [
+        env.DB.prepare('UPDATE players SET level = ?, xp = ?, coins = ?, updated_at = ? WHERE telegram_id = ?')
+          .bind(prog.level, prog.xp, prog.coins, now, tgId),
+        env.DB.prepare(
+          `INSERT INTO inventory (player_id, item_id, item_type, quantity) VALUES (?, ?, 'product', ?)
+           ON CONFLICT(player_id, item_id, item_type) DO UPDATE SET quantity = quantity + ?`
+        ).bind(tgId, job.output_id, job.output_amount, job.output_amount),
+        env.DB.prepare(`UPDATE production_queue SET status = 'collected' WHERE id = ? AND player_id = ?`)
+          .bind(jobId, tgId),
+        env.DB.prepare(
+          `INSERT INTO transactions (player_id, action_type, currency, amount, balance_after, meta_json, request_id, created_at)
+           VALUES (?, 'collect_production', 'xp', ?, ?, ?, ?, ?)`
+        ).bind(tgId, XP_REWARDS.production, prog.coins, JSON.stringify({ jobId, outputId: job.output_id }), requestId, now),
+      ];
+      if (prog.gemBonus > 0) {
+        statements.push(
+          env.DB.prepare('UPDATE farms SET gems = gems + ?, updated_at = ? WHERE player_id = ?').bind(prog.gemBonus, now, tgId)
+        );
+      }
+      await env.DB.batch(statements);
+
+      const state = await buildFarmStateResponse(env.DB, tgId, now);
+      return jsonResponse({ ok: true, leveledUp: prog.leveledUp, ...state });
     }
 
     // POST /api/sync (legacy compatibility for extended client features)

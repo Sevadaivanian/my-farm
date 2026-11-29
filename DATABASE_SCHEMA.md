@@ -25,3 +25,10 @@
 
 6. **`rate_limits`** (защита от флуда запросами)
    - `player_id` (PK), `window_start`, `request_count`.
+
+
+## Таблицы Этапа 2 (`0003_animals_production.sql`)
+7. **`animal_houses`** — загоны (`coop`, `cowshed`, `sheepfold`, `pigsty`), уровень и вместимость.
+8. **`animals`** — купленные животные с UTC-таймерами (`start_time`, `ready_time`, `status`).
+9. **`buildings`** — построенные производственные здания (`mill`, `bakery`, `cheese_dairy`, `juice_press`, `textile_mill`).
+10. **`production_queue`** — очередь переработки товаров с UTC-таймерами.

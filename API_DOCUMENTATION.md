@@ -20,3 +20,15 @@
 - `POST /api/farm/unlock-plot` — `{ requestId }` — покупка следующей грядки.
 - `GET /api/referrals` — статистика приглашённых друзей.
 - `POST /api/sync` — legacy-синхронизация расширенных полей (животные, заказы, коллекции и т.д.).
+
+
+---
+
+## Этап 2 — Животноводство и Производство
+- `POST /api/animals/buy` — `{ animalType, requestId }` — покупка животного (`chicken`, `cow`, `sheep`, `pig`).
+- `POST /api/animals/feed` — `{ animalId, requestId }` — кормление животного (запуск UTC-таймера).
+- `POST /api/animals/collect` — `{ animalId, requestId }` — сбор продукции (`+2 XP`, проверка вместимости амбара).
+- `POST /api/animals/upgrade-house` — `{ houseId, requestId }` — расширение загона (`+2` места).
+- `POST /api/buildings/build` — `{ buildingId, requestId }` — постройка здания (`cheese_dairy`, `juice_press`, `textile_mill`).
+- `POST /api/production/start` — `{ recipeId, requestId }` — запуск рецепта в очередь производства.
+- `POST /api/production/collect` — `{ jobId, requestId }` — сбор готового товара (`+3 XP`).
