@@ -893,6 +893,7 @@ body {
   position: relative;
   z-index: 5;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: center;
   gap: 5px;
@@ -1199,4 +1200,19 @@ body {
 @keyframes rainFall {
   from { background-position: 0 0; }
   to { background-position: -32px 64px; }
+}
+
+
+@media (max-width: 400px) {
+  .quick-pill {
+    padding: 3px 7px;
+    font-size: 10.5px;
+  }
+  .warehouse-slot .crop-svg {
+    width: 24px;
+    height: 24px;
+  }
+  .warehouse-count {
+    font-size: 13px;
+  }
 }

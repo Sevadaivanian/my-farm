@@ -1224,7 +1224,14 @@ setInterval(() => {
     renderHUD();
     renderPlots();
   }
+  if (activeModalType === 'kitchen' || activeModalType === 'bonus') {
+    renderActiveModal();
+  }
 }, 1000);
 
 game.subscribe(renderAll);
+window.addEventListener('ferma:referralBonus', (e) => {
+  renderHUD();
+  showToast(`🎁 Бонус по приглашению: +${e.detail} 🪙!`);
+});
 game.init();

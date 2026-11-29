@@ -97,8 +97,17 @@ class TelegramBridge {
 
     // Debounced background sync to Cloudflare Worker
     clearTimeout(this._syncTimer);
-    this._syncTimer = setTimeout(() => {
-      syncSaveToServer(state);
+    this._syncTimer = setTimeout(async () => {
+      const res = await syncSaveToServer(state);
+      if (res?.referralBonus > 0) {
+        state.coins = (state.coins || 0) + res.referralBonus;
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        } catch {
+          // Ignore
+        }
+        window.dispatchEvent(new CustomEvent('ferma:referralBonus', { detail: res.referralBonus }));
+      }
     }, 800);
   }
 }

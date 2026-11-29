@@ -38,9 +38,11 @@ export async function syncSaveToServer(state) {
       },
       body: JSON.stringify({ mode: 'save', state }),
     });
-    return res.ok;
+    if (!res.ok) return null;
+    const data = await res.json();
+    return data.ok ? data : null;
   } catch {
-    return false;
+    return null;
   }
 }
 

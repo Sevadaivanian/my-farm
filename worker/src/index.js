@@ -138,6 +138,7 @@ export default {
       const referrerId = existing?.referrer_id || (rawRef && rawRef !== tgId ? rawRef : '');
 
       // Reward referrer once when a brand-new player joins via startapp=ref_<id>
+      let referralBonus = 0;
       if (!existing && referrerId) {
         const refPlayer = await env.DB.prepare('SELECT coins, state_json FROM players WHERE telegram_id = ?')
           .bind(referrerId)
@@ -149,7 +150,8 @@ export default {
             .bind(refState.coins, JSON.stringify(refState), now, referrerId)
             .run();
         }
-        state.coins = (Number(state.coins) || 0) + 100;
+        referralBonus = 100;
+        state.coins = (Number(state.coins) || 0) + referralBonus;
       }
 
       const stateJson = JSON.stringify(state);
@@ -169,7 +171,7 @@ export default {
         .bind(tgId, name, username, level, xp, coins, stateJson, referrerId, now)
         .run();
 
-      return jsonResponse({ ok: true });
+      return jsonResponse({ ok: true, referralBonus });
     }
 
     return jsonResponse({ ok: false, error: 'Not found' }, 404);

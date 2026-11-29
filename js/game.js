@@ -775,6 +775,10 @@ export class FarmGame {
       changed = true;
     }
 
+    if (changed) {
+      telegram.saveState(this.state);
+    }
+
     return changed;
   }
 
