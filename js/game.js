@@ -12,6 +12,7 @@ import {
   PLOT_UNLOCK_COSTS,
   QUEST_TEMPLATES,
   RECIPES,
+  SHEEP_COOLDOWN_MS,
   STORY_QUESTS,
   WATERING_CAN_PRICE,
   getItemSellPrice,
@@ -77,6 +78,8 @@ export function createInitialState(now = Date.now()) {
     level: 1,
     xp: 0,
     coins: 1000,
+    gems: 10,
+    barnCapacity: 60,
     fertilizers: 2,
     superWateringCan: false,
     catLevel: 0,
@@ -95,6 +98,7 @@ export function createInitialState(now = Date.now()) {
     chickenFedAt: 0,
     chickenReady: false,
     cowFedAt: 0,
+    sheepFedAt: 0,
     streak: { count: 0, lastClaimDate: '' },
     dailyQuests: createDailyQuestsState(getTodayKey(now)),
     friendInviteClaimed: false,
@@ -238,6 +242,7 @@ export class FarmGame {
       this.state.xp -= xpForLevel(this.state.level);
       this.state.level += 1;
       this.state.coins += 100 * this.state.level;
+      this.state.gems = (this.state.gems || 0) + 3;
       leveledUp = true;
     }
     if (leveledUp) {
@@ -591,6 +596,78 @@ export class FarmGame {
     telegram.haptic('success');
     this.emit({ type: 'collectMilk', amount: 2, leveledUp });
     return { ok: true, amount: 2, leveledUp };
+  }
+
+  // Sheep (Barn, level 3+)
+  getSheepStatus(now = Date.now()) {
+    if (this.state.level < 3) return { status: 'locked', remainingMs: 0 };
+    if (!this.state.sheepFedAt) return { status: 'hungry', remainingMs: 0 };
+    const elapsed = now - this.state.sheepFedAt;
+    if (elapsed >= SHEEP_COOLDOWN_MS) return { status: 'ready', remainingMs: 0 };
+    return { status: 'growing', remainingMs: SHEEP_COOLDOWN_MS - elapsed };
+  }
+
+  feedSheep() {
+    const st = this.getSheepStatus();
+    if (st.status === 'locked') return { ok: false, reason: 'Овечка откроется на 3 уровне' };
+    if (st.status !== 'hungry') return { ok: false, reason: 'Овечка уже накормлена' };
+    if ((this.state.inventory.potato || 0) < 2) {
+      return { ok: false, reason: 'Нужно 2 картофеля со склада' };
+    }
+    this.state.inventory.potato -= 2;
+    this.state.sheepFedAt = Date.now();
+    sound.playPlant();
+    telegram.haptic('light');
+    this.emit({ type: 'feedSheep' });
+    return { ok: true };
+  }
+
+  collectWool() {
+    const st = this.getSheepStatus();
+    if (st.status !== 'ready') return { ok: false, reason: 'Шерсть ещё не выросла' };
+    this.state.sheepFedAt = 0;
+    this.state.inventory.wool = (this.state.inventory.wool || 0) + 2;
+    const leveledUp = this.addXp(30);
+    const dropped = this.tryDropCollectionItem(0.35);
+    sound.playHarvest();
+    telegram.haptic('success');
+    this.emit({ type: 'collectWool', amount: 2, leveledUp, dropped });
+    return { ok: true, amount: 2, leveledUp, dropped };
+  }
+
+  // Barn capacity & upgrades
+  getBarnUsed() {
+    return ALL_SELLABLE_ORDER.reduce((sum, id) => sum + (this.state.inventory[id] || 0), 0);
+  }
+
+  getBarnUpgradeCost() {
+    const cap = this.state.barnCapacity || 60;
+    return 180 + Math.floor((cap - 60) / 30) * 160;
+  }
+
+  upgradeBarn() {
+    const cost = this.getBarnUpgradeCost();
+    if (this.state.coins < cost) return { ok: false, reason: 'Недостаточно монет' };
+    this.state.coins -= cost;
+    this.state.barnCapacity = (this.state.barnCapacity || 60) + 30;
+    sound.playLevelUp();
+    telegram.haptic('success');
+    this.emit({ type: 'upgradeBarn', capacity: this.state.barnCapacity });
+    return { ok: true, capacity: this.state.barnCapacity };
+  }
+
+  // Speed up animal with 1 gem
+  speedUpAnimalWithGem(animal) {
+    if ((this.state.gems || 0) < 1) return { ok: false, reason: 'Недостаточно кристаллов (💎)' };
+    this.state.gems -= 1;
+    const past = Date.now() - 120 * 1000;
+    if (animal === 'chicken') this.state.chickenFedAt = past;
+    if (animal === 'cow') this.state.cowFedAt = past;
+    if (animal === 'sheep') this.state.sheepFedAt = past;
+    sound.playHarvest();
+    telegram.haptic('success');
+    this.emit({ type: 'gemSpeedup', animal });
+    return { ok: true };
   }
 
   // Kitchen / Mill crafting

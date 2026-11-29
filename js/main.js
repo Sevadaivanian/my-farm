@@ -27,6 +27,7 @@ const els = {
   xpBarFill: document.getElementById('xp-bar-fill'),
   xpBarText: document.getElementById('xp-bar-text'),
   coinsValue: document.getElementById('coins-value'),
+  gemsValue: document.getElementById('gems-value'),
   plotsGrid: document.getElementById('plots-grid'),
   warehouseItems: document.getElementById('warehouse-items'),
   warehouseExtras: document.getElementById('warehouse-extras'),
@@ -36,8 +37,24 @@ const els = {
   collectionsDot: document.getElementById('collections-dot'),
   chickenBadge: document.getElementById('chicken-badge'),
   appleBadge: document.getElementById('apple-badge'),
+  mapHouseDot: document.getElementById('map-house-dot'),
+  mapFieldsDot: document.getElementById('map-fields-dot'),
+  mapHouseStatus: document.getElementById('map-house-status'),
+  mapAppleStatus: document.getElementById('map-apple-status'),
+  mapFieldsStatus: document.getElementById('map-fields-status'),
+  mapAnimalsStatus: document.getElementById('map-animals-status'),
+  mapBakeryStatus: document.getElementById('map-bakery-status'),
+  mapBarnStatus: document.getElementById('map-barn-status'),
+  navFieldsDot: document.getElementById('nav-fields-dot'),
+  navAnimalsDot: document.getElementById('nav-animals-dot'),
+  navBakeryDot: document.getElementById('nav-bakery-dot'),
+  navBarnDot: document.getElementById('nav-barn-dot'),
+  animalsList: document.getElementById('animals-list'),
+  bakeryList: document.getElementById('bakery-list'),
+  barnList: document.getElementById('barn-list'),
   soundBtn: document.getElementById('btn-sound'),
   weatherPill: document.getElementById('weather-pill'),
+  weatherPillFields: document.getElementById('weather-pill-fields'),
   weatherRain: document.getElementById('weather-rain'),
   onboardingBanner: document.getElementById('onboarding-banner'),
   onboardingStepLabel: document.getElementById('onboarding-step-label'),
@@ -51,6 +68,7 @@ const els = {
   toastContainer: document.getElementById('toast-container'),
 };
 
+let activeTab = 'map';
 let activeModalType = null;
 let pendingPlotIndex = null;
 
@@ -82,8 +100,20 @@ function spawnFloatingFx(text, targetEl) {
   setTimeout(() => fx.remove(), 1100);
 }
 
+function switchTab(tabName) {
+  activeTab = tabName;
+  sound.playClick();
+  document.querySelectorAll('.screen-view').forEach((sec) => {
+    sec.classList.toggle('is-active', sec.id === `screen-${tabName}`);
+  });
+  document.querySelectorAll('.nav-tab').forEach((btn) => {
+    btn.classList.toggle('is-active', btn.dataset.tab === tabName);
+  });
+  updateTutorialSpotlight();
+}
+
 function renderHUD() {
-  const { level, xp, coins, soundEnabled } = game.state;
+  const { level, xp, coins, gems, soundEnabled } = game.state;
   const needed = xpForLevel(level);
   const pct = Math.min(100, Math.round((xp / needed) * 100));
 
@@ -91,6 +121,7 @@ function renderHUD() {
   els.xpBarFill.style.width = `${pct}%`;
   els.xpBarText.textContent = `${xp} / ${needed} Опыт`;
   els.coinsValue.textContent = String(coins);
+  els.gemsValue.textContent = String(gems || 0);
   els.soundBtn.textContent = soundEnabled !== false ? '🔊' : '🔇';
 
   const now = Date.now();
@@ -98,44 +129,27 @@ function renderHUD() {
   els.readyBadge.hidden = readyCount === 0;
   if (readyCount > 0) els.readyBadge.textContent = String(readyCount);
 
-  els.ordersDot.hidden = !game.hasReadyOrder();
-  els.collectionsDot.hidden = !game.hasReadyCollection();
-  els.questsDot.hidden = !(
-    game.hasClaimableQuest() ||
-    game.canClaimDailyStreak(now) ||
-    game.hasClaimableAchievement() ||
-    game.isStoryQuestReady()
-  );
-
   const weatherType = game.getWeatherType(now);
   els.weatherRain.hidden = weatherType !== 'rain';
-  els.weatherPill.className = `weather-pill ${weatherType === 'rain' ? 'is-rain' : weatherType === 'rainbow' ? 'is-rainbow' : ''}`;
-  if (weatherType === 'rain') {
-    els.weatherPill.textContent = `🌧️ Дождь (${formatTime(game.state.weather.endsAt - now)})`;
-  } else if (weatherType === 'rainbow') {
-    els.weatherPill.textContent = `🌈 Радуга ×2 XP (${formatTime(game.state.weather.endsAt - now)})`;
-  } else {
-    els.weatherPill.textContent = '☀️ Ясно';
-  }
-
-  els.appleBadge.hidden = !game.canHarvestApples(now);
-  const chickenSt = game.getChickenStatus(now);
-  if (chickenSt.status === 'ready') {
-    els.chickenBadge.textContent = '🥚';
-    els.chickenBadge.hidden = false;
-  } else if (chickenSt.status === 'hungry' && (game.state.inventory.carrot || 0) > 0) {
-    els.chickenBadge.textContent = '🥕';
-    els.chickenBadge.hidden = false;
-  } else {
-    els.chickenBadge.hidden = true;
-  }
+  const wClass = `weather-pill ${weatherType === 'rain' ? 'is-rain' : weatherType === 'rainbow' ? 'is-rainbow' : ''}`;
+  const wText =
+    weatherType === 'rain'
+      ? `🌧️ Дождь (${formatTime(game.state.weather.endsAt - now)})`
+      : weatherType === 'rainbow'
+        ? `🌈 Радуга ×2 XP (${formatTime(game.state.weather.endsAt - now)})`
+        : '☀️ Ясно';
+  [els.weatherPill, els.weatherPillFields].forEach((p) => {
+    if (!p) return;
+    p.className = wClass;
+    p.textContent = wText;
+  });
 
   const obStep = game.state.onboardingStep || 0;
   const obTips = [
-    'Нажмите на «Свободную грядку», чтобы посадить первые семена!',
-    'Нажмите на растущую грядку, чтобы полить её 💧 и ускорить рост ×2!',
-    'Соберите созревший урожай кнопкой «Собрать готовое» или по грядке!',
-    'Откройте «📋 Заказы», чтобы выгодно продать урожай соседям!',
+    'Откройте «🌱 Грядки» и посадите первые семена на свободную грядку!',
+    'Полейте растущую грядку 💧 — она созреет в 2 раза быстрее!',
+    'Соберите созревший урожай кнопкой «Собрать готовое»!',
+    'Загляните в «🏭 Пекарня» — там можно готовить блюда и сдавать заказы!',
   ];
   if (obStep < 4) {
     els.onboardingStepLabel.textContent = `Обучение · Шаг ${obStep + 1}/4`;
@@ -144,6 +158,53 @@ function renderHUD() {
   } else {
     els.onboardingBanner.hidden = true;
   }
+}
+
+function renderMapHub() {
+  const now = Date.now();
+  const plots = game.state.plots;
+  const readyPlots = plots.filter((p) => game.getPlotStatus(p, now).status === 'ready').length;
+  const growingPlots = plots.filter((p) => game.getPlotStatus(p, now).status === 'growing').length;
+
+  els.mapFieldsStatus.textContent =
+    readyPlots > 0 ? `Готово: ${readyPlots}!` : `${growingPlots}/${plots.length} растут`;
+  els.mapFieldsDot.hidden = readyPlots === 0;
+  els.navFieldsDot.hidden = readyPlots === 0;
+
+  const questReady =
+    game.hasClaimableQuest() ||
+    game.canClaimDailyStreak(now) ||
+    game.hasClaimableAchievement() ||
+    game.isStoryQuestReady();
+  els.questsDot.hidden = !questReady;
+  els.mapHouseDot.hidden = !questReady;
+  els.mapHouseStatus.textContent = questReady ? 'Есть награда!' : `Котик ур. ${game.state.catLevel || 0}`;
+
+  const applesReady = game.canHarvestApples(now);
+  els.appleBadge.hidden = !applesReady;
+  els.mapAppleStatus.textContent = applesReady ? 'Спелые яблоки!' : formatTime(game.getAppleRemainingMs(now));
+
+  const chSt = game.getChickenStatus(now);
+  const cwSt = game.getCowStatus(now);
+  const shSt = game.getSheepStatus(now);
+  const animalReady = chSt.status === 'ready' || cwSt.status === 'ready' || shSt.status === 'ready';
+  els.chickenBadge.hidden = !animalReady;
+  els.navAnimalsDot.hidden = !animalReady;
+  els.mapAnimalsStatus.textContent = animalReady
+    ? 'Продукция готова!'
+    : chSt.status === 'laying'
+      ? `Курочка: ${formatTime(chSt.remainingMs)}`
+      : 'Покормить скот';
+
+  const orderReady = game.hasReadyOrder();
+  els.ordersDot.hidden = !orderReady;
+  els.navBakeryDot.hidden = !orderReady;
+  els.mapBakeryStatus.textContent = orderReady ? 'Заказ готов!' : `${game.state.orders.length} заказа`;
+
+  const colReady = game.hasReadyCollection();
+  els.collectionsDot.hidden = !colReady;
+  els.navBarnDot.hidden = !colReady;
+  els.mapBarnStatus.textContent = `${game.getBarnUsed()} / ${game.state.barnCapacity || 60}`;
 }
 
 function renderPlots() {
@@ -170,18 +231,15 @@ function renderPlots() {
       const crop = CROPS[plot.cropId];
       const stage = info.status === 'growing' && info.progress < 0.45 ? 'seedling' : 'mature';
       const cropSvg = getCropSvg(crop.id, stage);
+      const pct = Math.round(info.progress * 100);
 
       const waterHtml =
-        info.status === 'growing' && !plot.watered
-          ? '<span class="plot-water-tag">💧 Полить</span>'
-          : '';
-
+        info.status === 'growing' && !plot.watered ? '<span class="plot-water-tag">💧 Полить</span>' : '';
       const fertHtml =
         info.status === 'growing' && (game.state.fertilizers || 0) > 0
           ? `<button class="plot-fert-btn" type="button" data-fert-plot="${index}" title="Ускорить удобрением">🧪 ×${game.state.fertilizers}</button>`
           : '';
 
-      const pct = Math.round(info.progress * 100);
       const pillHtml =
         info.status === 'ready'
           ? '<div class="plot-status-pill ready">✨ Готово! Собрать</div>'
@@ -293,6 +351,258 @@ function renderWarehouse() {
   }
 }
 
+function renderAnimalsScreen() {
+  const now = Date.now();
+  els.animalsList.innerHTML = '';
+
+  const animals = [
+    {
+      key: 'chicken',
+      name: 'Курочка',
+      icon: '🐔',
+      status: game.getChickenStatus(now),
+      feedLabel: `Покормить (1 🥕)`,
+      canFeed: (game.state.inventory.carrot || 0) >= 1,
+      haveFeed: `Моркови на складе: ${game.state.inventory.carrot || 0}`,
+      rewardText: '+2 🥚 Яйца · +15 XP',
+      onFeed: () => game.feedChicken(),
+      onCollect: () => game.collectEggs(),
+    },
+    {
+      key: 'cow',
+      name: 'Коровка (с 2 ур.)',
+      icon: '🐄',
+      status: game.getCowStatus(now),
+      feedLabel: `Покормить (2 🌾)`,
+      canFeed: (game.state.inventory.wheat || 0) >= 2,
+      haveFeed: `Пшеницы на складе: ${game.state.inventory.wheat || 0}`,
+      rewardText: '+2 🥛 Молока · +25 XP',
+      onFeed: () => game.feedCow(),
+      onCollect: () => game.collectMilk(),
+    },
+    {
+      key: 'sheep',
+      name: 'Овечка (с 3 ур.)',
+      icon: '🐑',
+      status: game.getSheepStatus(now),
+      feedLabel: `Покормить (2 🥔)`,
+      canFeed: (game.state.inventory.potato || 0) >= 2,
+      haveFeed: `Картофеля на складе: ${game.state.inventory.potato || 0}`,
+      rewardText: '+2 🧶 Шерсти · +30 XP',
+      onFeed: () => game.feedSheep(),
+      onCollect: () => game.collectWool(),
+    },
+  ];
+
+  for (const a of animals) {
+    const st = a.status;
+    const row = document.createElement('div');
+    row.className = `modal-item-row ${st.status === 'locked' ? 'locked' : ''}`;
+    let sub = a.rewardText;
+    if (st.status === 'locked') sub = 'Откроется на следующем уровне';
+    else if (st.status === 'hungry') sub = `${a.rewardText} · ${a.haveFeed}`;
+    else if (st.status === 'ready') sub = 'Продукция готова к сбору!';
+    else sub = `Готово через 🕒 ${formatTime(st.remainingMs)}`;
+
+    row.innerHTML = `
+      <div class="modal-item-icon"><span class="emoji-item-icon">${a.icon}</span></div>
+      <div class="modal-item-info">
+        <div class="modal-item-title">${a.name}</div>
+        <div class="modal-item-sub">${sub}</div>
+      </div>
+      <div class="modal-actions"></div>
+    `;
+
+    const actions = row.querySelector('.modal-actions');
+    if (st.status === 'hungry') {
+      const btn = document.createElement('button');
+      btn.className = 'pill-btn blue';
+      btn.disabled = !a.canFeed;
+      btn.textContent = a.feedLabel;
+      btn.addEventListener('click', () => {
+        const res = a.onFeed();
+        if (!res.ok) showToast(res.reason);
+      });
+      actions.appendChild(btn);
+    } else if (st.status === 'ready') {
+      const btn = document.createElement('button');
+      btn.className = 'pill-btn green';
+      btn.textContent = 'Собрать';
+      btn.addEventListener('click', () => {
+        const res = a.onCollect();
+        if (res.ok && res.dropped) showToast(`✨ Найдено: ${res.dropped.icon} ${res.dropped.name}!`);
+      });
+      actions.appendChild(btn);
+    } else if (st.status !== 'locked') {
+      const gemBtn = document.createElement('button');
+      gemBtn.className = 'pill-btn orange';
+      gemBtn.disabled = (game.state.gems || 0) < 1;
+      gemBtn.textContent = '⚡ Ускорить (1 💎)';
+      gemBtn.addEventListener('click', () => {
+        const res = game.speedUpAnimalWithGem(a.key);
+        if (!res.ok) showToast(res.reason);
+      });
+      actions.appendChild(gemBtn);
+    }
+
+    els.animalsList.appendChild(row);
+  }
+}
+
+function renderBakeryScreen() {
+  els.bakeryList.innerHTML = '';
+
+  const ordHead = document.createElement('div');
+  ordHead.className = 'section-subhead';
+  ordHead.textContent = '📋 Заказы соседей';
+  els.bakeryList.appendChild(ordHead);
+
+  game.state.orders.forEach((order) => {
+    const canFulfill = game.canFulfillOrder(order);
+    const reqText = Object.entries(order.requirements)
+      .map(([id, qty]) => `${getItemName(id)}: ${game.state.inventory[id] || 0}/${qty}`)
+      .join(' · ');
+
+    const row = document.createElement('div');
+    row.className = 'modal-item-row';
+    row.innerHTML = `
+      <div class="modal-item-icon"><span class="emoji-item-icon">🧑‍🌾</span></div>
+      <div class="modal-item-info">
+        <div class="modal-item-title">${order.customer}</div>
+        <div class="modal-item-sub">${reqText}</div>
+        <div class="modal-item-sub">Награда: <b>+${order.rewardCoins} 🪙</b> и <b>+${order.rewardXp} XP</b></div>
+      </div>
+      <div class="modal-actions"></div>
+    `;
+    const btn = document.createElement('button');
+    btn.className = canFulfill ? 'pill-btn green' : 'pill-btn orange';
+    btn.disabled = !canFulfill;
+    btn.textContent = canFulfill ? 'Выполнить' : 'Мало товара';
+    btn.addEventListener('click', () => {
+      const res = game.fulfillOrder(order.id);
+      if (res.ok) {
+        showToast(`Заказ выполнен! +${res.rewardCoins} 🪙`);
+        if (res.leveledUp) showToast(`🎉 Новый уровень ${game.state.level}!`);
+      }
+    });
+    row.querySelector('.modal-actions').appendChild(btn);
+    els.bakeryList.appendChild(row);
+  });
+
+  const recHead = document.createElement('div');
+  recHead.className = 'section-subhead';
+  recHead.textContent = '🍳 Пекарня и переработка';
+  els.bakeryList.appendChild(recHead);
+
+  for (const recipe of RECIPES) {
+    const can = game.canCraft(recipe.id);
+    const ingText = Object.entries(recipe.ingredients)
+      .map(([id, qty]) => `${getItemName(id)}: ${game.state.inventory[id] || 0}/${qty}`)
+      .join(' · ');
+
+    const row = document.createElement('div');
+    row.className = 'modal-item-row';
+    row.innerHTML = `
+      <div class="modal-item-icon"><span class="emoji-item-icon">${recipe.icon}</span></div>
+      <div class="modal-item-info">
+        <div class="modal-item-title">${recipe.name}</div>
+        <div class="modal-item-sub">${ingText} · Продажа: <b>${recipe.sellPrice} 🪙</b></div>
+      </div>
+      <div class="modal-actions"></div>
+    `;
+    const btn = document.createElement('button');
+    btn.className = can ? 'pill-btn green' : 'pill-btn orange';
+    btn.disabled = !can;
+    btn.textContent = can ? 'Приготовить' : 'Нет продуктов';
+    btn.addEventListener('click', () => {
+      const res = game.craftRecipe(recipe.id);
+      if (res.ok) showToast(`Приготовлено: ${recipe.name}!`);
+    });
+    row.querySelector('.modal-actions').appendChild(btn);
+    els.bakeryList.appendChild(row);
+  }
+}
+
+function renderBarnScreen() {
+  els.barnList.innerHTML = '';
+
+  const used = game.getBarnUsed();
+  const cap = game.state.barnCapacity || 60;
+  const upgCost = game.getBarnUpgradeCost();
+
+  const capRow = document.createElement('div');
+  capRow.className = 'modal-item-row';
+  capRow.innerHTML = `
+    <div class="modal-item-icon"><span class="emoji-item-icon">📦</span></div>
+    <div class="modal-item-info">
+      <div class="modal-item-title">Вместимость амбара: ${used} / ${cap}</div>
+      <div class="modal-item-sub">Расширьте амбар на +30 мест для больших запасов</div>
+    </div>
+    <div class="modal-actions"></div>
+  `;
+  const upgBtn = document.createElement('button');
+  upgBtn.className = 'pill-btn blue';
+  upgBtn.disabled = game.state.coins < upgCost;
+  upgBtn.textContent = `Расширить (${upgCost} 🪙)`;
+  upgBtn.addEventListener('click', () => {
+    const res = game.upgradeBarn();
+    if (res.ok) showToast(`Амбар расширен до ${res.capacity} мест!`);
+  });
+  capRow.querySelector('.modal-actions').appendChild(upgBtn);
+  els.barnList.appendChild(capRow);
+
+  const colHead = document.createElement('div');
+  colHead.className = 'section-subhead';
+  colHead.textContent = '🧺 Коллекции находок';
+  els.barnList.appendChild(colHead);
+
+  for (const col of COLLECTIONS) {
+    const ready = game.canExchangeCollection(col.id);
+    const itemsHtml = col.items
+      .map((item) => {
+        const cnt = game.state.collections?.[item.id] || 0;
+        return `<span style="opacity:${cnt > 0 ? 1 : 0.45};margin-right:6px;">${item.icon}×${cnt}</span>`;
+      })
+      .join('');
+    const row = document.createElement('div');
+    row.className = 'modal-item-row';
+    row.innerHTML = `
+      <div class="modal-item-icon"><span class="emoji-item-icon">🧺</span></div>
+      <div class="modal-item-info">
+        <div class="modal-item-title">${col.name}</div>
+        <div class="modal-item-sub">${itemsHtml}</div>
+        <div class="modal-item-sub">Награда: +${col.rewardCoins} 🪙 · +${col.rewardXp} XP · +${col.rewardFertilizer} 🧪</div>
+      </div>
+      <div class="modal-actions"></div>
+    `;
+    const btn = document.createElement('button');
+    btn.className = ready ? 'pill-btn green' : 'pill-btn orange';
+    btn.disabled = !ready;
+    btn.textContent = ready ? 'Обменять!' : 'Соберите все';
+    btn.addEventListener('click', () => {
+      const res = game.exchangeCollection(col.id);
+      if (res.ok) showToast(`Коллекция обменена! +${col.rewardCoins} 🪙`);
+    });
+    row.querySelector('.modal-actions').appendChild(btn);
+    els.barnList.appendChild(row);
+  }
+
+  const sellHead = document.createElement('div');
+  sellHead.className = 'section-subhead';
+  sellHead.textContent = '🌾 Запасы на складе';
+  els.barnList.appendChild(sellHead);
+
+  const sellAllBtn = document.createElement('button');
+  sellAllBtn.className = 'pill-btn green modal-footer-btn';
+  sellAllBtn.textContent = 'Продать весь урожай 🪙';
+  sellAllBtn.addEventListener('click', () => {
+    const res = game.sellAll();
+    if (res.ok) showToast(`Продано ${res.totalSold} шт. за ${res.totalEarned} 🪙!`);
+    else showToast(res.reason);
+  });
+  els.barnList.appendChild(sellAllBtn);
+}
+
 function updateTutorialSpotlight() {
   document.querySelectorAll('.tut-highlight').forEach((el) => el.classList.remove('tut-highlight'));
   const step = game.state.onboardingStep || 0;
@@ -300,20 +610,32 @@ function updateTutorialSpotlight() {
 
   let target = null;
   if (step === 0) {
-    const emptyIdx = game.getEmptyPlotIndex();
-    target = emptyIdx !== -1
-      ? els.plotsGrid.querySelector(`[data-plot-index="${emptyIdx}"]`)
-      : document.getElementById('btn-plant');
+    if (activeTab !== 'fields') {
+      target = document.querySelector('.nav-tab[data-tab="fields"]');
+    } else {
+      const emptyIdx = game.getEmptyPlotIndex();
+      target = emptyIdx !== -1
+        ? els.plotsGrid.querySelector(`[data-plot-index="${emptyIdx}"]`)
+        : document.getElementById('btn-plant');
+    }
   } else if (step === 1) {
-    const idx = game.state.plots.findIndex((p) => p.cropId && !p.watered && game.getPlotStatus(p).status === 'growing');
-    target = idx !== -1 ? els.plotsGrid.querySelector(`[data-plot-index="${idx}"]`) : null;
+    if (activeTab !== 'fields') {
+      target = document.querySelector('.nav-tab[data-tab="fields"]');
+    } else {
+      const idx = game.state.plots.findIndex((p) => p.cropId && !p.watered && game.getPlotStatus(p).status === 'growing');
+      target = idx !== -1 ? els.plotsGrid.querySelector(`[data-plot-index="${idx}"]`) : null;
+    }
   } else if (step === 2) {
-    const readyIdx = game.state.plots.findIndex((p) => game.getPlotStatus(p).status === 'ready');
-    target = readyIdx !== -1
-      ? els.plotsGrid.querySelector(`[data-plot-index="${readyIdx}"]`)
-      : document.getElementById('btn-harvest');
+    if (activeTab !== 'fields') {
+      target = document.querySelector('.nav-tab[data-tab="fields"]');
+    } else {
+      const readyIdx = game.state.plots.findIndex((p) => game.getPlotStatus(p).status === 'ready');
+      target = readyIdx !== -1
+        ? els.plotsGrid.querySelector(`[data-plot-index="${readyIdx}"]`)
+        : document.getElementById('btn-harvest');
+    }
   } else if (step === 3) {
-    target = document.getElementById('btn-orders');
+    target = document.querySelector('.nav-tab[data-tab="bakery"]');
   }
 
   if (target) target.classList.add('tut-highlight');
@@ -321,8 +643,12 @@ function updateTutorialSpotlight() {
 
 function renderAll() {
   renderHUD();
+  renderMapHub();
   renderPlots();
   renderWarehouse();
+  renderAnimalsScreen();
+  renderBakeryScreen();
+  renderBarnScreen();
   updateTutorialSpotlight();
   if (activeModalType) {
     renderActiveModal();
@@ -396,17 +722,8 @@ function openSellModal() {
   openModal('sell', 'Продать со склада');
 }
 
-function openOrdersModal() {
-  game.advanceOnboarding(4);
-  openModal('orders', '📋 Доска заказов');
-}
-
 function openQuestsModal() {
-  openModal('quests', '🎯 Задания и бонус дня');
-}
-
-function openKitchenModal() {
-  openModal('kitchen', '🍳 Фермерская кухня');
+  openModal('quests', '🎯 Поручения и задания');
 }
 
 function openBonusModal() {
@@ -419,10 +736,6 @@ function openInviteModal() {
 
 function openCatModal() {
   openModal('cat', '🐱 Котик-помощник');
-}
-
-function openCollectionsModal() {
-  openModal('collections', '🧺 Коллекции находок');
 }
 
 async function openLeaderboardModal() {
@@ -438,7 +751,7 @@ async function openLeaderboardModal() {
         <div class="modal-item-icon"><span class="emoji-item-icon">📡</span></div>
         <div class="modal-item-info">
           <div class="modal-item-title">Сервер ещё не настроен</div>
-          <div class="modal-item-sub">Подключите D1 и код из папки <code>worker/</code> в Cloudflare, чтобы заработал общий рейтинг игроков.</div>
+          <div class="modal-item-sub">Подключите код из папки <code>worker/</code> в Cloudflare.</div>
         </div>
       </div>`;
     return;
@@ -552,110 +865,10 @@ function renderActiveModal() {
             game.advanceOnboarding(1);
             closeModal();
             showToast(`Засажено грядок: ${res.planted} (${crop.name})`);
-          } else {
-            showToast(res.reason);
-          }
+          } else showToast(res.reason);
         });
         actions.appendChild(allBtn);
       }
-
-      els.modalBody.appendChild(row);
-    }
-
-    // Achievements section
-    for (const ach of ACHIEVEMENTS) {
-      const prog = Math.min(ach.target, game.state.stats?.[ach.stat] || 0);
-      const claimed = Boolean(game.state.claimedAchievements?.[ach.id]);
-      const ready = !claimed && prog >= ach.target;
-
-      const row = document.createElement('div');
-      row.className = 'modal-item-row';
-      row.innerHTML = `
-        <div class="modal-item-icon"><span class="emoji-item-icon">🏅</span></div>
-        <div class="modal-item-info">
-          <div class="modal-item-title">${ach.title} (${prog}/${ach.target})</div>
-          <div class="modal-item-sub">${ach.desc} · +${ach.rewardCoins} 🪙 · +${ach.rewardXp} XP${ach.rewardFertilizer ? ' · +1 🧪' : ''}</div>
-        </div>
-        <div class="modal-actions"></div>
-      `;
-      const btn = document.createElement('button');
-      btn.className = ready ? 'pill-btn green' : 'pill-btn orange';
-      btn.disabled = !ready;
-      btn.textContent = claimed ? 'Получено ✓' : ready ? 'Забрать' : `${prog}/${ach.target}`;
-      btn.addEventListener('click', () => {
-        const res = game.claimAchievement(ach.id);
-        if (res.ok) showToast(`Достижение! +${ach.rewardCoins} 🪙`);
-      });
-      row.querySelector('.modal-actions').appendChild(btn);
-      els.modalBody.appendChild(row);
-    }
-    return;
-  }
-
-  if (activeModalType === 'cat') {
-    const lvl = game.state.catLevel || 0;
-    const nextCost = game.getCatNextCost();
-    const bonusPct = lvl * 5;
-    const row = document.createElement('div');
-    row.className = 'modal-item-row';
-    row.innerHTML = `
-      <div class="modal-item-icon"><span class="emoji-item-icon">🐱</span></div>
-      <div class="modal-item-info">
-        <div class="modal-item-title">Котик-помощник (Уровень ${lvl}/5)</div>
-        <div class="modal-item-sub">Бонус к продажам и заказам: <b>+${bonusPct}%</b></div>
-        <div class="modal-item-sub">Ур. 3: автосбор яблок 🍎 · Ур. 5: автосбор яиц 🥚</div>
-      </div>
-    `;
-    els.modalBody.appendChild(row);
-
-    const upgBtn = document.createElement('button');
-    upgBtn.className = 'pill-btn green modal-footer-btn';
-    if (nextCost === null) {
-      upgBtn.disabled = true;
-      upgBtn.textContent = 'Максимальный уровень! 🌟';
-    } else {
-      upgBtn.disabled = game.state.coins < nextCost;
-      upgBtn.textContent = `Прокачать до ур. ${lvl + 1} (${nextCost} 🪙)`;
-      upgBtn.addEventListener('click', () => {
-        const res = game.upgradeCat();
-        if (res.ok) showToast(`Котик теперь ${res.catLevel} уровня! 🐱`);
-        else showToast(res.reason);
-      });
-    }
-    els.modalBody.appendChild(upgBtn);
-    return;
-  }
-
-  if (activeModalType === 'collections') {
-    for (const col of COLLECTIONS) {
-      const ready = game.canExchangeCollection(col.id);
-      const itemsHtml = col.items
-        .map((item) => {
-          const cnt = game.state.collections?.[item.id] || 0;
-          return `<span style="opacity:${cnt > 0 ? 1 : 0.45};margin-right:6px;">${item.icon}×${cnt}</span>`;
-        })
-        .join('');
-
-      const row = document.createElement('div');
-      row.className = 'modal-item-row';
-      row.innerHTML = `
-        <div class="modal-item-icon"><span class="emoji-item-icon">🧺</span></div>
-        <div class="modal-item-info">
-          <div class="modal-item-title">${col.name}</div>
-          <div class="modal-item-sub" style="font-size:13px;">${itemsHtml}</div>
-          <div class="modal-item-sub">Награда: <b>+${col.rewardCoins} 🪙 · +${col.rewardXp} XP · +${col.rewardFertilizer} 🧪</b></div>
-        </div>
-        <div class="modal-actions"></div>
-      `;
-      const btn = document.createElement('button');
-      btn.className = ready ? 'pill-btn green' : 'pill-btn orange';
-      btn.disabled = !ready;
-      btn.textContent = ready ? 'Обменять!' : 'Соберите все';
-      btn.addEventListener('click', () => {
-        const res = game.exchangeCollection(col.id);
-        if (res.ok) showToast(`Коллекция «${col.name}» обменена! +${col.rewardCoins} 🪙`);
-      });
-      row.querySelector('.modal-actions').appendChild(btn);
       els.modalBody.appendChild(row);
     }
     return;
@@ -709,7 +922,6 @@ function renderActiveModal() {
       els.modalBody.appendChild(row);
     }
 
-    // Fertilizer booster
     const fertRow = document.createElement('div');
     fertRow.className = 'modal-item-row';
     fertRow.innerHTML = `
@@ -731,7 +943,6 @@ function renderActiveModal() {
     fertRow.querySelector('.modal-actions').appendChild(buyFertBtn);
     els.modalBody.appendChild(fertRow);
 
-    // Super watering can permanent upgrade
     const canRow = document.createElement('div');
     canRow.className = 'modal-item-row';
     canRow.innerHTML = `
@@ -843,45 +1054,6 @@ function renderActiveModal() {
     return;
   }
 
-  if (activeModalType === 'orders') {
-    game.state.orders.forEach((order) => {
-      const canFulfill = game.canFulfillOrder(order);
-      const reqText = Object.entries(order.requirements)
-        .map(([id, qty]) => {
-          const have = game.state.inventory[id] || 0;
-          return `${getItemName(id)}: ${have}/${qty}`;
-        })
-        .join(' · ');
-
-      const row = document.createElement('div');
-      row.className = 'modal-item-row';
-      row.innerHTML = `
-        <div class="modal-item-icon"><span class="emoji-item-icon">🧑‍🌾</span></div>
-        <div class="modal-item-info">
-          <div class="modal-item-title">${order.customer}</div>
-          <div class="modal-item-sub">${reqText}</div>
-          <div class="modal-item-sub">Награда: <b>+${order.rewardCoins} 🪙</b> и <b>+${order.rewardXp} XP</b></div>
-        </div>
-        <div class="modal-actions"></div>
-      `;
-
-      const btn = document.createElement('button');
-      btn.className = canFulfill ? 'pill-btn green' : 'pill-btn orange';
-      btn.disabled = !canFulfill;
-      btn.textContent = canFulfill ? 'Выполнить' : 'Мало товара';
-      btn.addEventListener('click', () => {
-        const res = game.fulfillOrder(order.id);
-        if (res.ok) {
-          showToast(`Заказ выполнен! +${res.rewardCoins} 🪙`);
-          if (res.leveledUp) showToast(`🎉 Новый уровень ${game.state.level}!`);
-        }
-      });
-      row.querySelector('.modal-actions').appendChild(btn);
-      els.modalBody.appendChild(row);
-    });
-    return;
-  }
-
   if (activeModalType === 'quests') {
     const sq = game.getCurrentStoryQuest();
     if (sq) {
@@ -939,9 +1111,7 @@ function renderActiveModal() {
     els.modalBody.appendChild(streakRow);
     streakRow.querySelector('#claim-streak-btn').addEventListener('click', () => {
       const res = game.claimDailyStreak();
-      if (res.ok) {
-        showToast(`День ${res.day}: +${res.rewardCoins} 🪙${res.rewardFertilizer ? ' +1 🧪' : ''}!`);
-      }
+      if (res.ok) showToast(`День ${res.day}: +${res.rewardCoins} 🪙${res.rewardFertilizer ? ' +1 🧪' : ''}!`);
     });
 
     for (const tpl of QUEST_TEMPLATES) {
@@ -971,7 +1141,6 @@ function renderActiveModal() {
       els.modalBody.appendChild(row);
     }
 
-    // Achievements section
     for (const ach of ACHIEVEMENTS) {
       const prog = Math.min(ach.target, game.state.stats?.[ach.stat] || 0);
       const claimed = Boolean(game.state.claimedAchievements?.[ach.id]);
@@ -1004,14 +1173,13 @@ function renderActiveModal() {
   if (activeModalType === 'cat') {
     const lvl = game.state.catLevel || 0;
     const nextCost = game.getCatNextCost();
-    const bonusPct = lvl * 5;
     const row = document.createElement('div');
     row.className = 'modal-item-row';
     row.innerHTML = `
       <div class="modal-item-icon"><span class="emoji-item-icon">🐱</span></div>
       <div class="modal-item-info">
         <div class="modal-item-title">Котик-помощник (Уровень ${lvl}/5)</div>
-        <div class="modal-item-sub">Бонус к продажам и заказам: <b>+${bonusPct}%</b></div>
+        <div class="modal-item-sub">Бонус к продажам и заказам: <b>+${lvl * 5}%</b></div>
         <div class="modal-item-sub">Ур. 3: автосбор яблок 🍎 · Ур. 5: автосбор яиц 🥚</div>
       </div>
     `;
@@ -1032,222 +1200,6 @@ function renderActiveModal() {
       });
     }
     els.modalBody.appendChild(upgBtn);
-    return;
-  }
-
-  if (activeModalType === 'collections') {
-    for (const col of COLLECTIONS) {
-      const ready = game.canExchangeCollection(col.id);
-      const itemsHtml = col.items
-        .map((item) => {
-          const cnt = game.state.collections?.[item.id] || 0;
-          return `<span style="opacity:${cnt > 0 ? 1 : 0.45};margin-right:6px;">${item.icon}×${cnt}</span>`;
-        })
-        .join('');
-
-      const row = document.createElement('div');
-      row.className = 'modal-item-row';
-      row.innerHTML = `
-        <div class="modal-item-icon"><span class="emoji-item-icon">🧺</span></div>
-        <div class="modal-item-info">
-          <div class="modal-item-title">${col.name}</div>
-          <div class="modal-item-sub" style="font-size:13px;">${itemsHtml}</div>
-          <div class="modal-item-sub">Награда: <b>+${col.rewardCoins} 🪙 · +${col.rewardXp} XP · +${col.rewardFertilizer} 🧪</b></div>
-        </div>
-        <div class="modal-actions"></div>
-      `;
-      const btn = document.createElement('button');
-      btn.className = ready ? 'pill-btn green' : 'pill-btn orange';
-      btn.disabled = !ready;
-      btn.textContent = ready ? 'Обменять!' : 'Соберите все';
-      btn.addEventListener('click', () => {
-        const res = game.exchangeCollection(col.id);
-        if (res.ok) showToast(`Коллекция «${col.name}» обменена! +${col.rewardCoins} 🪙`);
-      });
-      row.querySelector('.modal-actions').appendChild(btn);
-      els.modalBody.appendChild(row);
-    }
-    return;
-  }
-
-  if (activeModalType === 'kitchen') {
-    const cowSt = game.getCowStatus();
-    const cowRow = document.createElement('div');
-    cowRow.className = `modal-item-row ${cowSt.status === 'locked' ? 'locked' : ''}`;
-    let cowSub = 'Откроется на 2 уровне';
-    let cowBtnText = 'Уровень 2';
-    let cowBtnCls = 'pill-btn orange';
-    let cowDisabled = true;
-
-    if (cowSt.status === 'hungry') {
-      const hasWheat = (game.state.inventory.wheat || 0) >= 2;
-      cowSub = `Покормите 2 пшеницы → 2 🥛 Молока (у вас пшеницы: ${game.state.inventory.wheat || 0})`;
-      cowBtnText = 'Покормить (2 🌾)';
-      cowBtnCls = 'pill-btn blue';
-      cowDisabled = !hasWheat;
-    } else if (cowSt.status === 'milking') {
-      cowSub = `Молоко будет готово через ${formatTime(cowSt.remainingMs)}`;
-      cowBtnText = `🕒 ${formatTime(cowSt.remainingMs)}`;
-    } else if (cowSt.status === 'ready') {
-      cowSub = 'Свежее молоко готово!';
-      cowBtnText = 'Собрать 2 🥛';
-      cowBtnCls = 'pill-btn green';
-      cowDisabled = false;
-    }
-
-    cowRow.innerHTML = `
-      <div class="modal-item-icon"><span class="emoji-item-icon">🐄</span></div>
-      <div class="modal-item-info">
-        <div class="modal-item-title">Коровка в амбаре</div>
-        <div class="modal-item-sub">${cowSub}</div>
-      </div>
-      <div class="modal-actions"></div>
-    `;
-    const cowBtn = document.createElement('button');
-    cowBtn.className = cowBtnCls;
-    cowBtn.disabled = cowDisabled;
-    cowBtn.textContent = cowBtnText;
-    cowBtn.addEventListener('click', () => {
-      if (cowSt.status === 'hungry') {
-        const res = game.feedCow();
-        if (res.ok) showToast('Коровка покормлена! Молоко через 40с');
-        else showToast(res.reason);
-      } else if (cowSt.status === 'ready') {
-        const res = game.collectMilk();
-        if (res.ok) showToast('Собрано: 2 🥛 Молока (+25 XP)!');
-      }
-    });
-    cowRow.querySelector('.modal-actions').appendChild(cowBtn);
-    els.modalBody.appendChild(cowRow);
-
-    for (const recipe of RECIPES) {
-      const can = game.canCraft(recipe.id);
-      const ingText = Object.entries(recipe.ingredients)
-        .map(([id, qty]) => `${getItemName(id)}: ${game.state.inventory[id] || 0}/${qty}`)
-        .join(' · ');
-
-      const row = document.createElement('div');
-      row.className = 'modal-item-row';
-      row.innerHTML = `
-        <div class="modal-item-icon"><span class="emoji-item-icon">${recipe.icon}</span></div>
-        <div class="modal-item-info">
-          <div class="modal-item-title">${recipe.name}</div>
-          <div class="modal-item-sub">${ingText}</div>
-          <div class="modal-item-sub">Продажа: <b>${recipe.sellPrice} 🪙</b> · +${recipe.xp} XP</div>
-        </div>
-        <div class="modal-actions"></div>
-      `;
-      const btn = document.createElement('button');
-      btn.className = can ? 'pill-btn green' : 'pill-btn orange';
-      btn.disabled = !can;
-      btn.textContent = can ? 'Приготовить' : 'Нет продуктов';
-      btn.addEventListener('click', () => {
-        const res = game.craftRecipe(recipe.id);
-        if (res.ok) {
-          showToast(`Приготовлено: ${recipe.name}!`);
-          if (res.leveledUp) showToast(`🎉 Новый уровень ${game.state.level}!`);
-        }
-      });
-      row.querySelector('.modal-actions').appendChild(btn);
-      els.modalBody.appendChild(row);
-    }
-
-    // Achievements section
-    for (const ach of ACHIEVEMENTS) {
-      const prog = Math.min(ach.target, game.state.stats?.[ach.stat] || 0);
-      const claimed = Boolean(game.state.claimedAchievements?.[ach.id]);
-      const ready = !claimed && prog >= ach.target;
-
-      const row = document.createElement('div');
-      row.className = 'modal-item-row';
-      row.innerHTML = `
-        <div class="modal-item-icon"><span class="emoji-item-icon">🏅</span></div>
-        <div class="modal-item-info">
-          <div class="modal-item-title">${ach.title} (${prog}/${ach.target})</div>
-          <div class="modal-item-sub">${ach.desc} · +${ach.rewardCoins} 🪙 · +${ach.rewardXp} XP${ach.rewardFertilizer ? ' · +1 🧪' : ''}</div>
-        </div>
-        <div class="modal-actions"></div>
-      `;
-      const btn = document.createElement('button');
-      btn.className = ready ? 'pill-btn green' : 'pill-btn orange';
-      btn.disabled = !ready;
-      btn.textContent = claimed ? 'Получено ✓' : ready ? 'Забрать' : `${prog}/${ach.target}`;
-      btn.addEventListener('click', () => {
-        const res = game.claimAchievement(ach.id);
-        if (res.ok) showToast(`Достижение! +${ach.rewardCoins} 🪙`);
-      });
-      row.querySelector('.modal-actions').appendChild(btn);
-      els.modalBody.appendChild(row);
-    }
-    return;
-  }
-
-  if (activeModalType === 'cat') {
-    const lvl = game.state.catLevel || 0;
-    const nextCost = game.getCatNextCost();
-    const bonusPct = lvl * 5;
-    const row = document.createElement('div');
-    row.className = 'modal-item-row';
-    row.innerHTML = `
-      <div class="modal-item-icon"><span class="emoji-item-icon">🐱</span></div>
-      <div class="modal-item-info">
-        <div class="modal-item-title">Котик-помощник (Уровень ${lvl}/5)</div>
-        <div class="modal-item-sub">Бонус к продажам и заказам: <b>+${bonusPct}%</b></div>
-        <div class="modal-item-sub">Ур. 3: автосбор яблок 🍎 · Ур. 5: автосбор яиц 🥚</div>
-      </div>
-    `;
-    els.modalBody.appendChild(row);
-
-    const upgBtn = document.createElement('button');
-    upgBtn.className = 'pill-btn green modal-footer-btn';
-    if (nextCost === null) {
-      upgBtn.disabled = true;
-      upgBtn.textContent = 'Максимальный уровень! 🌟';
-    } else {
-      upgBtn.disabled = game.state.coins < nextCost;
-      upgBtn.textContent = `Прокачать до ур. ${lvl + 1} (${nextCost} 🪙)`;
-      upgBtn.addEventListener('click', () => {
-        const res = game.upgradeCat();
-        if (res.ok) showToast(`Котик теперь ${res.catLevel} уровня! 🐱`);
-        else showToast(res.reason);
-      });
-    }
-    els.modalBody.appendChild(upgBtn);
-    return;
-  }
-
-  if (activeModalType === 'collections') {
-    for (const col of COLLECTIONS) {
-      const ready = game.canExchangeCollection(col.id);
-      const itemsHtml = col.items
-        .map((item) => {
-          const cnt = game.state.collections?.[item.id] || 0;
-          return `<span style="opacity:${cnt > 0 ? 1 : 0.45};margin-right:6px;">${item.icon}×${cnt}</span>`;
-        })
-        .join('');
-
-      const row = document.createElement('div');
-      row.className = 'modal-item-row';
-      row.innerHTML = `
-        <div class="modal-item-icon"><span class="emoji-item-icon">🧺</span></div>
-        <div class="modal-item-info">
-          <div class="modal-item-title">${col.name}</div>
-          <div class="modal-item-sub" style="font-size:13px;">${itemsHtml}</div>
-          <div class="modal-item-sub">Награда: <b>+${col.rewardCoins} 🪙 · +${col.rewardXp} XP · +${col.rewardFertilizer} 🧪</b></div>
-        </div>
-        <div class="modal-actions"></div>
-      `;
-      const btn = document.createElement('button');
-      btn.className = ready ? 'pill-btn green' : 'pill-btn orange';
-      btn.disabled = !ready;
-      btn.textContent = ready ? 'Обменять!' : 'Соберите все';
-      btn.addEventListener('click', () => {
-        const res = game.exchangeCollection(col.id);
-        if (res.ok) showToast(`Коллекция «${col.name}» обменена! +${col.rewardCoins} 🪙`);
-      });
-      row.querySelector('.modal-actions').appendChild(btn);
-      els.modalBody.appendChild(row);
-    }
     return;
   }
 
@@ -1268,8 +1220,9 @@ function renderActiveModal() {
 
     fetchReferralInfo().then((info) => {
       const line = document.getElementById('referral-count-line');
-      if (!line) return;
-      line.textContent = info ? `Приглашено друзей: ${info.referralCount}` : 'Откройте в Telegram для учёта друзей';
+      if (line) {
+        line.textContent = info ? `Приглашено друзей: ${info.referralCount}` : 'Откройте в Telegram для учёта друзей';
+      }
     });
 
     const shareBtn = document.createElement('button');
@@ -1334,14 +1287,36 @@ function renderActiveModal() {
   }
 }
 
+// Navigation & Map Bindings
+document.querySelectorAll('.nav-tab').forEach((btn) => {
+  btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+});
+
+document.getElementById('map-house').addEventListener('click', openQuestsModal);
+document.getElementById('map-fields').addEventListener('click', () => switchTab('fields'));
+document.getElementById('map-animals').addEventListener('click', () => switchTab('animals'));
+document.getElementById('map-bakery').addEventListener('click', () => {
+  game.advanceOnboarding(4);
+  switchTab('bakery');
+});
+document.getElementById('map-barn').addEventListener('click', () => switchTab('barn'));
+document.getElementById('map-apple').addEventListener('click', (e) => {
+  if (game.canHarvestApples()) {
+    const res = game.harvestApples();
+    if (res.ok) {
+      spawnFloatingFx('+2 🍎 +10 XP', e.currentTarget);
+      showToast('Собраны спелые яблоки!');
+    }
+  } else {
+    showToast(`Яблоки созреют через ${formatTime(game.getAppleRemainingMs())}`);
+  }
+});
+
 // Button bindings
 document.getElementById('btn-plant').addEventListener('click', () => openPlantModal(null));
 document.getElementById('btn-shop').addEventListener('click', openShopModal);
 document.getElementById('btn-sell').addEventListener('click', openSellModal);
-document.getElementById('btn-orders').addEventListener('click', openOrdersModal);
 document.getElementById('btn-quests').addEventListener('click', openQuestsModal);
-document.getElementById('btn-kitchen').addEventListener('click', openKitchenModal);
-document.getElementById('btn-collections').addEventListener('click', openCollectionsModal);
 document.getElementById('btn-leaderboard').addEventListener('click', openLeaderboardModal);
 document.getElementById('btn-invite').addEventListener('click', openInviteModal);
 document.getElementById('btn-sound').addEventListener('click', () => {
@@ -1350,6 +1325,7 @@ document.getElementById('btn-sound').addEventListener('click', () => {
 });
 document.getElementById('bonus-btn').addEventListener('click', openBonusModal);
 document.getElementById('level-panel').addEventListener('click', openBonusModal);
+document.getElementById('hotspot-cat').addEventListener('click', openCatModal);
 
 document.getElementById('btn-harvest').addEventListener('click', (e) => {
   const res = game.harvestAll();
@@ -1363,52 +1339,7 @@ document.getElementById('btn-harvest').addEventListener('click', (e) => {
   else showToast(`Собрано урожая: ${totalCount} шт.`);
 });
 
-// Interactive Scenery Hotspots
-document.getElementById('hotspot-cat').addEventListener('click', (e) => {
-  sound.playClick();
-  telegram.haptic('light');
-  spawnFloatingFx('Мяу! 🐱', e.currentTarget);
-  openCatModal();
-});
-
-document.getElementById('hotspot-chicken').addEventListener('click', (e) => {
-  const st = game.getChickenStatus();
-  if (st.status === 'ready') {
-    const res = game.collectEggs();
-    if (res.ok) {
-      spawnFloatingFx('+2 🥚 +15 XP', e.currentTarget);
-      if (res.dropped) showToast(`✨ Найдено: ${res.dropped.icon} ${res.dropped.name}!`);
-      showToast('Собраны свежие яйца!');
-    }
-  } else if (st.status === 'hungry') {
-    const res = game.feedChicken();
-    if (res.ok) {
-      spawnFloatingFx('Ко-ко! 🥕', e.currentTarget);
-      showToast('Курочка покормлена! Яйца через 30с');
-    } else {
-      showToast(res.reason);
-    }
-  } else {
-    showToast(`Яйца будут готовы через ${formatTime(st.remainingMs)}`);
-  }
-});
-
-document.getElementById('hotspot-apple-tree').addEventListener('click', (e) => {
-  if (game.canHarvestApples()) {
-    const res = game.harvestApples();
-    if (res.ok) {
-      spawnFloatingFx('+2 🍎 +10 XP', e.currentTarget);
-      showToast('Собраны спелые яблоки!');
-    }
-  } else {
-    showToast(`Яблоки созреют через ${formatTime(game.getAppleRemainingMs())}`);
-  }
-});
-
-document.getElementById('hotspot-barn').addEventListener('click', openKitchenModal);
-
 els.onboardingClose.addEventListener('click', () => game.advanceOnboarding(4));
-
 els.modalClose.addEventListener('click', closeModal);
 els.modalBackdrop.addEventListener('click', (e) => {
   if (e.target === els.modalBackdrop) closeModal();
@@ -1434,19 +1365,23 @@ setInterval(() => {
   if (game.tickEnvironment(now)) needsFullRender = true;
   if (game.getWeatherType(now) !== 'sunny') {
     const wt = game.getWeatherType(now);
-    els.weatherPill.textContent =
+    const wText =
       wt === 'rain'
         ? `🌧️ Дождь (${formatTime(game.state.weather.endsAt - now)})`
         : `🌈 Радуга ×2 XP (${formatTime(game.state.weather.endsAt - now)})`;
+    if (els.weatherPill) els.weatherPill.textContent = wText;
+    if (els.weatherPillFields) els.weatherPillFields.textContent = wText;
   }
-  if (game.canHarvestApples(now) && els.appleBadge.hidden) needsFullRender = true;
-  if (game.getChickenStatus(now).status === 'ready' && els.chickenBadge.hidden) needsFullRender = true;
 
   if (needsFullRender) {
     renderHUD();
+    renderMapHub();
     renderPlots();
+  } else {
+    renderMapHub();
+    if (activeTab === 'animals') renderAnimalsScreen();
   }
-  if (activeModalType === 'kitchen' || activeModalType === 'bonus') {
+  if (activeModalType === 'bonus') {
     renderActiveModal();
   }
 }, 1000);

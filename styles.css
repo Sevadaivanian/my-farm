@@ -1309,3 +1309,217 @@ body {
   0%, 100% { transform: scale(1); }
   50% { transform: scale(1.035); }
 }
+
+
+/* HUD Gems & Icon Buttons */
+.gems-panel {
+  border-color: #2c679c;
+}
+
+.gem-emoji {
+  font-size: 15px;
+  line-height: 1;
+}
+
+.hud-icon-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  border: 2px solid #3b1c05;
+  background: linear-gradient(180deg, rgba(255, 245, 220, 0.94) 0%, rgba(226, 194, 140, 0.94) 100%);
+  font-size: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  box-shadow: 0 2px 0 #4d2407;
+}
+
+.hud-icon-btn:active {
+  transform: translateY(1px);
+}
+
+/* Switchable Screens Stage */
+.screens-stage {
+  position: relative;
+  z-index: 5;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 4px 10px 6px;
+}
+
+.screen-view {
+  display: none;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.screen-view.is-active {
+  display: flex;
+}
+
+/* Farm Map Hub */
+.map-top-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.map-buildings-grid {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+  align-content: center;
+}
+
+.map-building-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 10px 8px;
+  border-radius: 16px;
+  border: 2.5px solid #3b1c05;
+  background: linear-gradient(180deg, rgba(255, 246, 224, 0.92) 0%, rgba(232, 200, 149, 0.92) 100%);
+  color: #3d1e07;
+  font-family: var(--font-main);
+  cursor: pointer;
+  box-shadow: 0 4px 0 #5c2d0b, 0 6px 12px rgba(0, 0, 0, 0.32);
+  transition: transform 0.1s ease;
+}
+
+.map-building-card:active {
+  transform: translateY(2px);
+}
+
+.map-building-emoji {
+  font-size: 32px;
+  line-height: 1.05;
+  filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.2));
+}
+
+.map-building-title {
+  font-size: 13px;
+  font-weight: 900;
+  color: #3d1e07;
+}
+
+.map-building-status {
+  font-size: 11px;
+  font-weight: 800;
+  color: #7c4d21;
+  background: rgba(255, 255, 255, 0.65);
+  padding: 1px 8px;
+  border-radius: 999px;
+}
+
+.map-badge-dot {
+  position: absolute;
+  top: -6px;
+  right: -4px;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #ff3b30;
+  border: 2px solid #fff;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 900;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.35);
+  animation: pulseBadge 1.1s ease-in-out infinite;
+}
+
+.map-badge-dot[hidden] {
+  display: none;
+}
+
+.map-quick-row {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+/* Scrollable Panels for Animals / Bakery / Barn */
+.panel-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-bottom: 4px;
+}
+
+.section-subhead {
+  font-size: 13px;
+  font-weight: 900;
+  color: #fff6df;
+  text-shadow: var(--text-outline);
+  margin-top: 4px;
+}
+
+/* Bottom 5-Tab Navigation Dock */
+.bottom-nav {
+  position: relative;
+  z-index: 6;
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 4px;
+  padding: 6px 8px max(8px, env(safe-area-inset-bottom));
+  background: linear-gradient(180deg, #9f5a20 0%, #6f390e 100%);
+  border-top: 2.5px solid #3b1c05;
+  box-shadow: 0 -4px 12px rgba(0, 0, 0, 0.38);
+}
+
+.nav-tab {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  padding: 5px 2px;
+  border-radius: 10px;
+  border: 2px solid transparent;
+  background: rgba(255, 245, 220, 0.14);
+  color: #ffecc7;
+  font-family: var(--font-main);
+  cursor: pointer;
+}
+
+.nav-tab.is-active {
+  background: linear-gradient(180deg, #ffe38f 0%, #e59f35 100%);
+  border-color: #3b1c05;
+  color: #3d1e07;
+  box-shadow: 0 2px 0 #4d2407;
+}
+
+.nav-ico {
+  font-size: 17px;
+  line-height: 1.05;
+}
+
+.nav-txt {
+  font-size: 10px;
+  font-weight: 900;
+}
+
+.nav-tab .pill-dot {
+  position: absolute;
+  top: 3px;
+  right: 6px;
+}

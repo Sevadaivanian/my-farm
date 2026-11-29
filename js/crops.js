@@ -69,11 +69,13 @@ export const EXTRA_ITEMS = {
   apple: { id: 'apple', name: 'Яблоко', sellPrice: 40, icon: '🍎' },
   egg: { id: 'egg', name: 'Яйцо', sellPrice: 65, icon: '🥚' },
   milk: { id: 'milk', name: 'Молоко', sellPrice: 80, icon: '🥛' },
+  wool: { id: 'wool', name: 'Шерсть', sellPrice: 95, icon: '🧶' },
   bread: { id: 'bread', name: 'Хлеб', sellPrice: 115, icon: '🍞' },
   cheese: { id: 'cheese', name: 'Сыр', sellPrice: 220, icon: '🧀' },
   draniki: { id: 'draniki', name: 'Драники', sellPrice: 240, icon: '🥞' },
   pie: { id: 'pie', name: 'Ябл. пирог', sellPrice: 260, icon: '🥧' },
   salad: { id: 'salad', name: 'Салат', sellPrice: 320, icon: '🥗' },
+  scarf: { id: 'scarf', name: 'Шарф', sellPrice: 360, icon: '🧣' },
 };
 
 export const ALL_SELLABLE_ORDER = [
@@ -85,11 +87,13 @@ export const ALL_SELLABLE_ORDER = [
   'apple',
   'egg',
   'milk',
+  'wool',
   'bread',
   'cheese',
   'draniki',
   'pie',
   'salad',
+  'scarf',
 ];
 
 export const RECIPES = [
@@ -132,6 +136,14 @@ export const RECIPES = [
     ingredients: { carrot: 2, tomato: 1 },
     xp: 65,
     sellPrice: 320,
+  },
+  {
+    id: 'scarf',
+    name: 'Тёплый шарф',
+    icon: '🧣',
+    ingredients: { wool: 3 },
+    xp: 75,
+    sellPrice: 360,
   },
 ];
 
@@ -194,6 +206,7 @@ export const WATERING_CAN_PRICE = 250;
 export const APPLE_COOLDOWN_MS = 60 * 1000;
 export const CHICKEN_COOLDOWN_MS = 30 * 1000;
 export const COW_COOLDOWN_MS = 40 * 1000;
+export const SHEEP_COOLDOWN_MS = 50 * 1000;
 
 export function xpForLevel(level) {
   return 100 + (level - 1) * 75;
