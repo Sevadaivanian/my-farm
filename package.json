@@ -1,0 +1,8 @@
+{
+  "name": "moya-ferma-tma",
+  "version": "1.0.0",
+  "description": "Моя Ферма — Telegram Mini App farming game",
+  "scripts": {
+    "start": "npx --yes serve -l 3000 ."
+  }
+}
