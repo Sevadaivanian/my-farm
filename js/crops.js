@@ -19,7 +19,7 @@ import {
   getLeagueForLevel,
   getStageTitle,
   getXpForLevel,
-} from '../shared/economy.js?v=20261129c';
+} from '../shared/economy.js?v=20261129d';
 
 export const CROPS = CROPS_CONFIG;
 export const CROP_ORDER = SHARED_CROP_ORDER;

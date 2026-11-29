@@ -12,7 +12,7 @@ import {
   apiVisitFarm,
   fetchLeaderboard,
   fetchReferralInfo,
-} from './api.js?v=20261129c';
+} from './api.js?v=20261129d';
 import {
   ACHIEVEMENTS,
   ALL_SELLABLE_ORDER,
@@ -37,10 +37,10 @@ import {
   getItemName,
   getItemSellPrice,
   xpForLevel,
-} from './crops.js?v=20261129c';
-import { FarmGame } from './game.js?v=20261129c';
-import { sound } from './sound.js?v=20261129c';
-import { telegram } from './telegram.js?v=20261129c';
+} from './crops.js?v=20261129d';
+import { FarmGame } from './game.js?v=20261129d';
+import { sound } from './sound.js?v=20261129d';
+import { telegram } from './telegram.js?v=20261129d';
 
 const game = new FarmGame();
 
@@ -76,11 +76,7 @@ const els = {
   barnList: document.getElementById('barn-list'),
   socialList: document.getElementById('social-list'),
   empireProjectCard: document.getElementById('empire-project-card'),
-  empireIcon: document.getElementById('empire-icon'),
-  empireTitle: document.getElementById('empire-title'),
   empireCount: document.getElementById('empire-count'),
-  empireBarFill: document.getElementById('empire-bar-fill'),
-  empireSub: document.getElementById('empire-sub'),
   friendSearchInput: document.getElementById('friend-search-input'),
   friendSearchBtn: document.getElementById('friend-search-btn'),
   soundBtn: document.getElementById('btn-sound'),
@@ -248,19 +244,8 @@ function renderMapHub() {
 
   const gp = game.getGrandProjectsState();
   const ap = gp.activeProject;
-  if (ap && els.empireProjectCard) {
-    els.empireIcon.textContent = ap.icon;
-    els.empireTitle.textContent = `Проект ${ap.order}/5: ${ap.title}`;
+  if (ap && els.empireCount) {
     els.empireCount.textContent = `${ap.completedCount}/${ap.totalTasks}`;
-    const pct = ap.totalTasks > 0 ? Math.round((ap.completedCount / ap.totalTasks) * 100) : 0;
-    els.empireBarFill.style.width = `${pct}%`;
-    const nextTask = ap.tasks.find((t) => t.progress < t.target);
-    els.empireSub.textContent =
-      ap.status === 'Completed'
-        ? `🎉 Проект выполнен! Нажмите, чтобы забрать ${ap.reward.coins} 🪙`
-        : nextTask
-          ? `Цель: ${nextTask.title} (${nextTask.progress}/${nextTask.target}) · Далее: ${ap.nextGoalHint}`
-          : `Следующая цель: ${ap.nextGoalHint}`;
   }
 }
 
@@ -1847,16 +1832,6 @@ function renderActiveModal() {
     });
     infoRow.querySelector('.modal-actions').appendChild(claimBtn);
     els.modalBody.appendChild(infoRow);
-
-    const resetBtn = document.createElement('button');
-    resetBtn.className = 'pill-btn red modal-footer-btn';
-    resetBtn.textContent = 'Начать ферму заново';
-    resetBtn.addEventListener('click', () => {
-      game.reset();
-      closeModal();
-      showToast('Ферма сброшена!');
-    });
-    els.modalBody.appendChild(resetBtn);
   }
 }
 

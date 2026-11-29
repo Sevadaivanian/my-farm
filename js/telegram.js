@@ -1,6 +1,6 @@
 // Telegram Mini App SDK integration with safe browser fallback + server sync
 
-import { syncLoadFromServer, syncSaveToServer } from './api.js?v=20261129c';
+import { syncLoadFromServer, syncSaveToServer } from './api.js?v=20261129d';
 
 const STORAGE_KEY = 'moya_ferma_save_v1';
 

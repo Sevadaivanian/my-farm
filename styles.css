@@ -105,12 +105,12 @@ body {
 /* Level panel */
 .level-panel {
   flex: 1;
-  min-width: 0;
-  background: rgba(15, 22, 16, 0.8);
-  border: 2px solid #2b3a2c;
-  border-radius: 11px;
-  padding: 4px 7px 5px;
-  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.45);
+  min-width: 112px;
+  background: rgba(14, 22, 15, 0.92);
+  border: 2px solid #e29d4c;
+  border-radius: 12px;
+  padding: 4px 8px 5px;
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.5);
   cursor: pointer;
 }
 
@@ -118,15 +118,17 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
-  font-size: 12px;
-  font-weight: 800;
+  gap: 5px;
+  font-size: 13px;
+  font-weight: 900;
+  color: #fff8e6;
+  text-shadow: 0 1px 2px #000;
   margin-bottom: 3px;
 }
 
 .star-icon {
-  width: 15px;
-  height: 15px;
+  width: 17px;
+  height: 17px;
   display: inline-flex;
 }
 
@@ -137,10 +139,10 @@ body {
 
 .xp-bar-wrap {
   position: relative;
-  height: 15px;
-  background: #1a211b;
-  border: 1.5px solid #0b0e0b;
-  border-radius: 8px;
+  height: 18px;
+  background: #141c15;
+  border: 1.5px solid #090d09;
+  border-radius: 9px;
   overflow: hidden;
   display: flex;
   align-items: center;
@@ -152,17 +154,18 @@ body {
   left: 0;
   top: 0;
   bottom: 0;
-  background: linear-gradient(180deg, #98f13d 0%, #4cb818 100%);
-  border-radius: 6px;
+  background: linear-gradient(180deg, #9cf542 0%, #44b514 100%);
+  border-radius: 7px;
   transition: width 0.35s ease;
 }
 
 .xp-bar-text {
   position: relative;
   z-index: 1;
-  font-size: 10px;
-  font-weight: 800;
-  text-shadow: 0 1px 2px #000;
+  font-size: 11px;
+  font-weight: 900;
+  color: #ffffff;
+  text-shadow: -1px -1px 0 #0b1a06, 1px -1px 0 #0b1a06, -1px 1px 0 #0b1a06, 1px 1px 0 #0b1a06;
 }
 
 /* Coins panel */

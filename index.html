@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@700;800;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=20261129c" />
+  <link rel="stylesheet" href="styles.css?v=20261129d" />
 </head>
 <body>
   <div id="app" class="game-shell">
@@ -86,22 +86,6 @@
           <div class="weather-pill season-pill" id="season-pill">🌸 Весна</div>
         </div>
 
-        <!-- Grand Project Empire Goal Banner -->
-        <button class="empire-banner" id="empire-project-card" type="button">
-          <div class="empire-banner-top">
-            <span class="empire-icon" id="empire-icon">🏚️</span>
-            <div class="empire-info">
-              <div class="empire-kicker">МОЯ ФЕРМЕРСКАЯ ИМПЕРИЯ</div>
-              <div class="empire-title" id="empire-title">Восстановление старой фермы</div>
-            </div>
-            <span class="empire-count" id="empire-count">0/6</span>
-          </div>
-          <div class="empire-bar-wrap">
-            <div class="empire-bar-fill" id="empire-bar-fill" style="width: 0%"></div>
-          </div>
-          <div class="empire-sub" id="empire-sub">Следующая цель: Главный поставщик городского рынка</div>
-        </button>
-
         <div class="map-buildings-grid">
           <button class="map-building-card" id="map-house" type="button">
             <span class="map-badge-dot" id="map-house-dot" hidden>!</span>
@@ -147,6 +131,10 @@
         </div>
 
         <div class="map-quick-row">
+          <button class="quick-pill" id="empire-project-card" type="button">
+            <span>👑 Этапы</span>
+            <span id="empire-count" style="color:#1b6e08;">0/6</span>
+          </button>
           <button class="quick-pill" id="btn-quests" type="button">
             <span>🎯 Задания</span>
             <span class="pill-dot" id="quests-dot" hidden></span>
@@ -301,6 +289,6 @@
     </div>
   </div>
 
-  <script type="module" src="js/main.js?v=20261129c"></script>
+  <script type="module" src="js/main.js?v=20261129d"></script>
 </body>
 </html>

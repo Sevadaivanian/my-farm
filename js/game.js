@@ -20,7 +20,7 @@ import {
   apiUpgradeAnimalHouse,
   apiUpgradeBarn,
   apiWaterCrop,
-} from './api.js?v=20261129c';
+} from './api.js?v=20261129d';
 import {
   ACHIEVEMENTS,
   ALL_SELLABLE_ORDER,
@@ -50,7 +50,7 @@ import {
   getBarnUpgradeCost,
   getItemSellPrice,
   xpForLevel,
-} from './crops.js?v=20261129c';
+} from './crops.js?v=20261129d';
 import { sound } from './sound.js?v=20261129b';
 import { telegram } from './telegram.js?v=20261129b';
 
