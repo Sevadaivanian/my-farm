@@ -1,4 +1,4 @@
-// Crop definitions and crisp SVG illustrations
+// Crop, produce, recipe, booster, and quest definitions
 
 export const CROPS = {
   carrot: {
@@ -53,15 +53,82 @@ export const CROPS = {
 
 export const CROP_ORDER = ['carrot', 'potato', 'corn', 'tomato'];
 
-export const PLOT_UNLOCK_COSTS = [
-  0,     // Plot 1 (free)
-  0,     // Plot 2 (free)
-  350,   // Plot 3
-  750,   // Plot 4
+export const EXTRA_ITEMS = {
+  apple: { id: 'apple', name: 'Яблоко', sellPrice: 40, icon: '🍎' },
+  egg: { id: 'egg', name: 'Яйцо', sellPrice: 65, icon: '🥚' },
+  draniki: { id: 'draniki', name: 'Драники', sellPrice: 240, icon: '🥞' },
+  pie: { id: 'pie', name: 'Ябл. пирог', sellPrice: 260, icon: '🥧' },
+  salad: { id: 'salad', name: 'Салат', sellPrice: 320, icon: '🥗' },
+};
+
+export const ALL_SELLABLE_ORDER = [
+  'carrot',
+  'potato',
+  'corn',
+  'tomato',
+  'apple',
+  'egg',
+  'draniki',
+  'pie',
+  'salad',
 ];
+
+export const RECIPES = [
+  {
+    id: 'draniki',
+    name: 'Драники',
+    icon: '🥞',
+    ingredients: { potato: 2, egg: 1 },
+    xp: 45,
+    sellPrice: 240,
+  },
+  {
+    id: 'pie',
+    name: 'Яблочный пирог',
+    icon: '🥧',
+    ingredients: { apple: 2, egg: 1 },
+    xp: 50,
+    sellPrice: 260,
+  },
+  {
+    id: 'salad',
+    name: 'Фермерский салат',
+    icon: '🥗',
+    ingredients: { carrot: 2, tomato: 1 },
+    xp: 65,
+    sellPrice: 320,
+  },
+];
+
+export const QUEST_TEMPLATES = [
+  { id: 'plant', title: 'Посадить грядки', target: 3, rewardCoins: 70, rewardXp: 20, rewardFertilizer: 0 },
+  { id: 'water', title: 'Полить грядки', target: 2, rewardCoins: 40, rewardXp: 15, rewardFertilizer: 1 },
+  { id: 'trade', title: 'Продать урожай / выполнить заказ', target: 2, rewardCoins: 110, rewardXp: 30, rewardFertilizer: 0 },
+];
+
+export const PLOT_UNLOCK_COSTS = [0, 0, 350, 750];
+
+export const FERTILIZER_PRICE = 30;
+export const WATERING_CAN_PRICE = 250;
+export const APPLE_COOLDOWN_MS = 60 * 1000;
+export const CHICKEN_COOLDOWN_MS = 30 * 1000;
 
 export function xpForLevel(level) {
   return 100 + (level - 1) * 75;
+}
+
+export function getItemName(id) {
+  return CROPS[id]?.name || EXTRA_ITEMS[id]?.name || id;
+}
+
+export function getItemSellPrice(id) {
+  return CROPS[id]?.sellPrice || EXTRA_ITEMS[id]?.sellPrice || 0;
+}
+
+export function getItemIconHtml(id) {
+  if (CROPS[id]) return getCropSvg(id, 'mature');
+  const emoji = EXTRA_ITEMS[id]?.icon || '📦';
+  return `<span class="emoji-item-icon">${emoji}</span>`;
 }
 
 export function getCropSvg(cropId, stage = 'mature') {

@@ -1,11 +1,70 @@
-import { CROPS, CROP_ORDER, PLOT_UNLOCK_COSTS, xpForLevel } from './crops.js';
+import {
+  ALL_SELLABLE_ORDER,
+  APPLE_COOLDOWN_MS,
+  CHICKEN_COOLDOWN_MS,
+  CROPS,
+  CROP_ORDER,
+  FERTILIZER_PRICE,
+  PLOT_UNLOCK_COSTS,
+  QUEST_TEMPLATES,
+  RECIPES,
+  WATERING_CAN_PRICE,
+  getItemSellPrice,
+  xpForLevel,
+} from './crops.js';
+import { sound } from './sound.js';
 import { telegram } from './telegram.js';
+
+const ORDER_CUSTOMERS = ['Бабушка Аня', 'Пекарь Макс', 'Шеф Оливия', 'Сосед Иван', 'Фермер Лео'];
+
+function getTodayKey(now = Date.now()) {
+  const d = new Date(now);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function generateOrder(level, index = 0) {
+  const unlockedCrops = CROP_ORDER.filter((id) => CROPS[id].unlockLevel <= level);
+  const pool = [...unlockedCrops, 'apple'];
+  if (level >= 1) pool.push('egg');
+
+  const first = pool[Math.floor(Math.random() * pool.length)];
+  const second = pool.length > 1 ? pool[(pool.indexOf(first) + 1) % pool.length] : null;
+
+  const requirements = {};
+  requirements[first] = 2 + Math.floor(Math.random() * 3);
+  if (second && Math.random() > 0.35) {
+    requirements[second] = 1 + Math.floor(Math.random() * 2);
+  }
+
+  let baseValue = 0;
+  for (const [id, qty] of Object.entries(requirements)) {
+    baseValue += getItemSellPrice(id) * qty;
+  }
+
+  return {
+    id: `ord_${Date.now()}_${index}_${Math.floor(Math.random() * 1000)}`,
+    customer: ORDER_CUSTOMERS[(index + Math.floor(Math.random() * ORDER_CUSTOMERS.length)) % ORDER_CUSTOMERS.length],
+    requirements,
+    rewardCoins: Math.round(baseValue * 1.45),
+    rewardXp: 25 + Object.values(requirements).reduce((a, b) => a + b * 6, 0),
+  };
+}
+
+function createDailyQuestsState(todayKey) {
+  return {
+    date: todayKey,
+    progress: { plant: 0, water: 0, trade: 0 },
+    claimed: { plant: false, water: false, trade: false },
+  };
+}
 
 export function createInitialState(now = Date.now()) {
   const inventory = {};
   const seeds = {};
+  for (const id of ALL_SELLABLE_ORDER) {
+    inventory[id] = CROPS[id]?.initialHarvest ?? 0;
+  }
   for (const id of CROP_ORDER) {
-    inventory[id] = CROPS[id].initialHarvest;
     seeds[id] = CROPS[id].initialSeeds;
   }
 
@@ -13,9 +72,19 @@ export function createInitialState(now = Date.now()) {
     level: 1,
     xp: 0,
     coins: 1000,
+    fertilizers: 2,
+    superWateringCan: false,
+    soundEnabled: true,
     inventory,
     seeds,
     lastBonusAt: 0,
+    lastAppleAt: now - APPLE_COOLDOWN_MS, // Ready on first launch!
+    chickenFedAt: 0,
+    chickenReady: false,
+    streak: { count: 0, lastClaimDate: '' },
+    dailyQuests: createDailyQuestsState(getTodayKey(now)),
+    friendInviteClaimed: false,
+    orders: [generateOrder(1, 0), generateOrder(1, 1), generateOrder(1, 2)],
     plots: [
       {
         unlocked: true,
@@ -56,15 +125,44 @@ export class FarmGame {
   async init() {
     telegram.init();
     const saved = await telegram.loadState();
+    const base = createInitialState();
     if (saved && Array.isArray(saved.plots)) {
       this.state = {
-        ...createInitialState(),
+        ...base,
         ...saved,
-        inventory: { ...createInitialState().inventory, ...(saved.inventory || {}) },
-        seeds: { ...createInitialState().seeds, ...(saved.seeds || {}) },
+        inventory: { ...base.inventory, ...(saved.inventory || {}) },
+        seeds: { ...base.seeds, ...(saved.seeds || {}) },
+        streak: { ...base.streak, ...(saved.streak || {}) },
+        dailyQuests: saved.dailyQuests || base.dailyQuests,
+        orders: Array.isArray(saved.orders) && saved.orders.length > 0 ? saved.orders : base.orders,
       };
     }
+    this.ensureDailyQuests();
+    sound.setEnabled(this.state.soundEnabled !== false);
     this.emit({ type: 'init' });
+  }
+
+  ensureDailyQuests(now = Date.now()) {
+    const today = getTodayKey(now);
+    if (!this.state.dailyQuests || this.state.dailyQuests.date !== today) {
+      this.state.dailyQuests = createDailyQuestsState(today);
+    }
+  }
+
+  incrementQuest(questId, amount = 1) {
+    this.ensureDailyQuests();
+    const tpl = QUEST_TEMPLATES.find((q) => q.id === questId);
+    if (!tpl) return;
+    const cur = this.state.dailyQuests.progress[questId] || 0;
+    this.state.dailyQuests.progress[questId] = Math.min(tpl.target, cur + amount);
+  }
+
+  toggleSound() {
+    this.state.soundEnabled = !this.state.soundEnabled;
+    sound.setEnabled(this.state.soundEnabled);
+    if (this.state.soundEnabled) sound.playClick();
+    this.emit({ type: 'sound' });
+    return this.state.soundEnabled;
   }
 
   getPlotStatus(plot, now = Date.now()) {
@@ -82,10 +180,6 @@ export class FarmGame {
     };
   }
 
-  hasReadyPlots(now = Date.now()) {
-    return this.state.plots.some((p) => this.getPlotStatus(p, now).status === 'ready');
-  }
-
   getEmptyPlotIndex() {
     return this.state.plots.findIndex((p) => p.unlocked && !p.cropId);
   }
@@ -98,6 +192,9 @@ export class FarmGame {
       this.state.level += 1;
       this.state.coins += 100 * this.state.level;
       leveledUp = true;
+    }
+    if (leveledUp) {
+      sound.playLevelUp();
     }
     return leveledUp;
   }
@@ -114,8 +211,31 @@ export class FarmGame {
     }
     this.state.coins -= cost;
     this.state.seeds[cropId] = (this.state.seeds[cropId] || 0) + amount;
+    sound.playCoin();
     telegram.haptic('light');
     this.emit({ type: 'buySeed', cropId, amount, cost });
+    return { ok: true };
+  }
+
+  buyFertilizer(amount = 1) {
+    const cost = FERTILIZER_PRICE * amount;
+    if (this.state.coins < cost) return { ok: false, reason: 'Недостаточно монет' };
+    this.state.coins -= cost;
+    this.state.fertilizers = (this.state.fertilizers || 0) + amount;
+    sound.playCoin();
+    telegram.haptic('light');
+    this.emit({ type: 'buyFertilizer', amount });
+    return { ok: true };
+  }
+
+  buySuperWateringCan() {
+    if (this.state.superWateringCan) return { ok: false, reason: 'Уже куплено' };
+    if (this.state.coins < WATERING_CAN_PRICE) return { ok: false, reason: 'Недостаточно монет' };
+    this.state.coins -= WATERING_CAN_PRICE;
+    this.state.superWateringCan = true;
+    sound.playLevelUp();
+    telegram.haptic('success');
+    this.emit({ type: 'buyUpgrade' });
     return { ok: true };
   }
 
@@ -130,12 +250,8 @@ export class FarmGame {
     }
 
     if ((this.state.seeds[cropId] || 0) <= 0) {
-      if (!buyIfMissing) {
-        return { ok: false, reason: 'Нет семян! Купите в магазине' };
-      }
-      if (this.state.coins < crop.seedPrice) {
-        return { ok: false, reason: 'Недостаточно монет' };
-      }
+      if (!buyIfMissing) return { ok: false, reason: 'Нет семян! Купите в магазине' };
+      if (this.state.coins < crop.seedPrice) return { ok: false, reason: 'Недостаточно монет' };
       this.state.coins -= crop.seedPrice;
     } else {
       this.state.seeds[cropId] -= 1;
@@ -146,6 +262,8 @@ export class FarmGame {
     plot.durationMs = crop.growSeconds * 1000;
     plot.watered = false;
 
+    this.incrementQuest('plant', 1);
+    sound.playPlant();
     telegram.haptic('medium');
     this.emit({ type: 'plant', plotIndex, cropId });
     return { ok: true };
@@ -167,21 +285,43 @@ export class FarmGame {
     plot.durationMs = elapsed + Math.ceil(remaining * 0.5);
     plot.watered = true;
 
+    this.incrementQuest('water', 1);
+    sound.playWater();
     telegram.haptic('light');
     this.emit({ type: 'water', plotIndex });
     return { ok: true };
+  }
+
+  applyFertilizer(plotIndex) {
+    const plot = this.state.plots[plotIndex];
+    const info = plot ? this.getPlotStatus(plot) : null;
+    if (!plot || !info || info.status !== 'growing') {
+      return { ok: false, reason: 'Удобрение работает только на растущей грядке' };
+    }
+    if ((this.state.fertilizers || 0) <= 0) {
+      return { ok: false, reason: 'Нет удобрений! Купите в магазине' };
+    }
+    this.state.fertilizers -= 1;
+    plot.durationMs = 0;
+
+    sound.playHarvest();
+    telegram.haptic('success');
+    this.emit({ type: 'fertilize', plotIndex });
+    return { ok: true };
+  }
+
+  getYieldAmount() {
+    return this.state.superWateringCan ? 4 : 3;
   }
 
   harvestPlot(plotIndex) {
     const plot = this.state.plots[plotIndex];
     if (!plot) return { ok: false, reason: 'Грядка не найдена' };
     const info = this.getPlotStatus(plot);
-    if (info.status !== 'ready') {
-      return { ok: false, reason: 'Урожай ещё не созрел' };
-    }
+    if (info.status !== 'ready') return { ok: false, reason: 'Урожай ещё не созрел' };
 
     const crop = CROPS[plot.cropId];
-    const yieldAmount = 3;
+    const yieldAmount = this.getYieldAmount();
     this.state.inventory[crop.id] = (this.state.inventory[crop.id] || 0) + yieldAmount;
     const leveledUp = this.addXp(crop.xp);
 
@@ -190,14 +330,9 @@ export class FarmGame {
     plot.durationMs = 0;
     plot.watered = false;
 
+    sound.playHarvest();
     telegram.haptic('success');
-    this.emit({
-      type: 'harvest',
-      items: [{ cropId: crop.id, amount: yieldAmount }],
-      xp: crop.xp,
-      leveledUp,
-      plotIndex,
-    });
+    this.emit({ type: 'harvest', items: [{ cropId: crop.id, amount: yieldAmount }], xp: crop.xp, leveledUp, plotIndex });
     return { ok: true, yieldAmount, xp: crop.xp, leveledUp };
   }
 
@@ -210,7 +345,7 @@ export class FarmGame {
     this.state.plots.forEach((plot) => {
       if (this.getPlotStatus(plot, now).status === 'ready') {
         const crop = CROPS[plot.cropId];
-        const yieldAmount = 3;
+        const yieldAmount = this.getYieldAmount();
         this.state.inventory[crop.id] = (this.state.inventory[crop.id] || 0) + yieldAmount;
         items.push({ cropId: crop.id, amount: yieldAmount });
         totalXp += crop.xp;
@@ -223,28 +358,29 @@ export class FarmGame {
       }
     });
 
-    if (items.length === 0) {
-      return { ok: false, reason: 'Нет готового урожая' };
-    }
+    if (items.length === 0) return { ok: false, reason: 'Нет готового урожая' };
 
+    sound.playHarvest();
     telegram.haptic('success');
     this.emit({ type: 'harvestAll', items, xp: totalXp, leveledUp });
     return { ok: true, items, xp: totalXp, leveledUp };
   }
 
-  sellCrop(cropId, amount = 1) {
-    const crop = CROPS[cropId];
-    if (!crop) return { ok: false, reason: 'Неизвестная культура' };
-    const owned = this.state.inventory[cropId] || 0;
+  sellCrop(itemId, amount = 1) {
+    const price = getItemSellPrice(itemId);
+    if (!price) return { ok: false, reason: 'Неизвестный товар' };
+    const owned = this.state.inventory[itemId] || 0;
     if (owned <= 0) return { ok: false, reason: 'Нет на складе' };
 
     const sellCount = Math.min(owned, amount);
-    const earned = sellCount * crop.sellPrice;
-    this.state.inventory[cropId] -= sellCount;
+    const earned = sellCount * price;
+    this.state.inventory[itemId] -= sellCount;
     this.state.coins += earned;
 
+    this.incrementQuest('trade', 1);
+    sound.playCoin();
     telegram.haptic('light');
-    this.emit({ type: 'sell', cropId, amount: sellCount, earned });
+    this.emit({ type: 'sell', itemId, amount: sellCount, earned });
     return { ok: true, amount: sellCount, earned };
   }
 
@@ -252,23 +388,196 @@ export class FarmGame {
     let totalEarned = 0;
     let totalSold = 0;
 
-    for (const cropId of CROP_ORDER) {
-      const count = this.state.inventory[cropId] || 0;
+    for (const id of ALL_SELLABLE_ORDER) {
+      const count = this.state.inventory[id] || 0;
       if (count > 0) {
-        totalEarned += count * CROPS[cropId].sellPrice;
+        totalEarned += count * getItemSellPrice(id);
         totalSold += count;
-        this.state.inventory[cropId] = 0;
+        this.state.inventory[id] = 0;
       }
     }
 
-    if (totalSold === 0) {
-      return { ok: false, reason: 'Склад пуст' };
-    }
+    if (totalSold === 0) return { ok: false, reason: 'Склад пуст' };
 
     this.state.coins += totalEarned;
+    this.incrementQuest('trade', 1);
+    sound.playCoin();
     telegram.haptic('success');
     this.emit({ type: 'sellAll', totalSold, totalEarned });
     return { ok: true, totalSold, totalEarned };
+  }
+
+  // Orders board
+  canFulfillOrder(order) {
+    return Object.entries(order.requirements).every(([id, qty]) => (this.state.inventory[id] || 0) >= qty);
+  }
+
+  hasReadyOrder() {
+    return this.state.orders.some((o) => this.canFulfillOrder(o));
+  }
+
+  fulfillOrder(orderId) {
+    const idx = this.state.orders.findIndex((o) => o.id === orderId);
+    if (idx === -1) return { ok: false, reason: 'Заказ не найден' };
+    const order = this.state.orders[idx];
+    if (!this.canFulfillOrder(order)) return { ok: false, reason: 'Не хватает товаров на складе' };
+
+    for (const [id, qty] of Object.entries(order.requirements)) {
+      this.state.inventory[id] -= qty;
+    }
+
+    this.state.coins += order.rewardCoins;
+    const leveledUp = this.addXp(order.rewardXp);
+    this.state.orders[idx] = generateOrder(this.state.level, idx);
+    this.incrementQuest('trade', 1);
+
+    sound.playCoin();
+    telegram.haptic('success');
+    this.emit({ type: 'order', rewardCoins: order.rewardCoins, rewardXp: order.rewardXp, leveledUp });
+    return { ok: true, rewardCoins: order.rewardCoins, rewardXp: order.rewardXp, leveledUp };
+  }
+
+  // Apple tree
+  canHarvestApples(now = Date.now()) {
+    return now - (this.state.lastAppleAt || 0) >= APPLE_COOLDOWN_MS;
+  }
+
+  getAppleRemainingMs(now = Date.now()) {
+    return Math.max(0, APPLE_COOLDOWN_MS - (now - (this.state.lastAppleAt || 0)));
+  }
+
+  harvestApples() {
+    const now = Date.now();
+    if (!this.canHarvestApples(now)) {
+      return { ok: false, reason: 'Яблоки ещё зреют' };
+    }
+    this.state.lastAppleAt = now;
+    this.state.inventory.apple = (this.state.inventory.apple || 0) + 2;
+    const leveledUp = this.addXp(10);
+    sound.playHarvest();
+    telegram.haptic('success');
+    this.emit({ type: 'apples', amount: 2, leveledUp });
+    return { ok: true, amount: 2, leveledUp };
+  }
+
+  // Chicken
+  getChickenStatus(now = Date.now()) {
+    if (!this.state.chickenFedAt) return { status: 'hungry', remainingMs: 0 };
+    const elapsed = now - this.state.chickenFedAt;
+    if (elapsed >= CHICKEN_COOLDOWN_MS) return { status: 'ready', remainingMs: 0 };
+    return { status: 'laying', remainingMs: CHICKEN_COOLDOWN_MS - elapsed };
+  }
+
+  feedChicken() {
+    const st = this.getChickenStatus();
+    if (st.status !== 'hungry') return { ok: false, reason: 'Курочка уже сыта' };
+    if ((this.state.inventory.carrot || 0) < 1) {
+      return { ok: false, reason: 'Нужна 1 морковь со склада' };
+    }
+    this.state.inventory.carrot -= 1;
+    this.state.chickenFedAt = Date.now();
+    sound.playPlant();
+    telegram.haptic('light');
+    this.emit({ type: 'feedChicken' });
+    return { ok: true };
+  }
+
+  collectEggs() {
+    const st = this.getChickenStatus();
+    if (st.status !== 'ready') return { ok: false, reason: 'Яйца ещё не готовы' };
+    this.state.chickenFedAt = 0;
+    this.state.inventory.egg = (this.state.inventory.egg || 0) + 2;
+    const leveledUp = this.addXp(15);
+    sound.playHarvest();
+    telegram.haptic('success');
+    this.emit({ type: 'collectEggs', amount: 2, leveledUp });
+    return { ok: true, amount: 2, leveledUp };
+  }
+
+  // Kitchen / Mill crafting
+  canCraft(recipeId) {
+    const recipe = RECIPES.find((r) => r.id === recipeId);
+    if (!recipe) return false;
+    return Object.entries(recipe.ingredients).every(([id, qty]) => (this.state.inventory[id] || 0) >= qty);
+  }
+
+  craftRecipe(recipeId) {
+    const recipe = RECIPES.find((r) => r.id === recipeId);
+    if (!recipe) return { ok: false, reason: 'Рецепт не найден' };
+    if (!this.canCraft(recipeId)) return { ok: false, reason: 'Не хватает ингредиентов' };
+
+    for (const [id, qty] of Object.entries(recipe.ingredients)) {
+      this.state.inventory[id] -= qty;
+    }
+    this.state.inventory[recipe.id] = (this.state.inventory[recipe.id] || 0) + 1;
+    const leveledUp = this.addXp(recipe.xp);
+    sound.playHarvest();
+    telegram.haptic('success');
+    this.emit({ type: 'craft', recipeId, leveledUp });
+    return { ok: true, recipe, leveledUp };
+  }
+
+  // Quests & Daily streak
+  hasClaimableQuest() {
+    this.ensureDailyQuests();
+    return QUEST_TEMPLATES.some(
+      (q) => !this.state.dailyQuests.claimed[q.id] && (this.state.dailyQuests.progress[q.id] || 0) >= q.target
+    );
+  }
+
+  claimQuestReward(questId) {
+    this.ensureDailyQuests();
+    const tpl = QUEST_TEMPLATES.find((q) => q.id === questId);
+    if (!tpl) return { ok: false, reason: 'Задание не найдено' };
+    if (this.state.dailyQuests.claimed[questId]) return { ok: false, reason: 'Уже получено' };
+    if ((this.state.dailyQuests.progress[questId] || 0) < tpl.target) {
+      return { ok: false, reason: 'Задание ещё не выполнено' };
+    }
+
+    this.state.dailyQuests.claimed[questId] = true;
+    this.state.coins += tpl.rewardCoins;
+    if (tpl.rewardFertilizer) {
+      this.state.fertilizers = (this.state.fertilizers || 0) + tpl.rewardFertilizer;
+    }
+    const leveledUp = this.addXp(tpl.rewardXp);
+    sound.playCoin();
+    telegram.haptic('success');
+    this.emit({ type: 'questClaim', questId, leveledUp });
+    return { ok: true, tpl, leveledUp };
+  }
+
+  canClaimDailyStreak(now = Date.now()) {
+    const today = getTodayKey(now);
+    return this.state.streak.lastClaimDate !== today;
+  }
+
+  claimDailyStreak(now = Date.now()) {
+    if (!this.canClaimDailyStreak(now)) return { ok: false, reason: 'Сегодня награда уже получена' };
+    const today = getTodayKey(now);
+    const yesterday = getTodayKey(now - 24 * 60 * 60 * 1000);
+    const nextCount = this.state.streak.lastClaimDate === yesterday ? (this.state.streak.count % 7) + 1 : 1;
+
+    this.state.streak = { count: nextCount, lastClaimDate: today };
+    const rewardCoins = 80 + nextCount * 30;
+    const rewardFertilizer = nextCount >= 3 ? 1 : 0;
+    this.state.coins += rewardCoins;
+    this.state.fertilizers = (this.state.fertilizers || 0) + rewardFertilizer;
+
+    sound.playLevelUp();
+    telegram.haptic('success');
+    this.emit({ type: 'streakClaim', day: nextCount, rewardCoins, rewardFertilizer });
+    return { ok: true, day: nextCount, rewardCoins, rewardFertilizer };
+  }
+
+  claimFriendInviteBonus() {
+    if (this.state.friendInviteClaimed) return { ok: false, reason: 'Бонус за приглашение уже получен' };
+    this.state.friendInviteClaimed = true;
+    this.state.coins += 120;
+    this.state.fertilizers = (this.state.fertilizers || 0) + 1;
+    sound.playCoin();
+    telegram.haptic('success');
+    this.emit({ type: 'inviteBonus' });
+    return { ok: true };
   }
 
   getNextPlotCost() {
@@ -291,13 +600,14 @@ export class FarmGame {
       watered: false,
     });
 
+    sound.playLevelUp();
     telegram.haptic('success');
     this.emit({ type: 'unlockPlot', plotCount: this.state.plots.length });
     return { ok: true };
   }
 
   canClaimBonus(now = Date.now()) {
-    const cooldown = 4 * 60 * 60 * 1000; // 4 hours
+    const cooldown = 4 * 60 * 60 * 1000;
     return now - (this.state.lastBonusAt || 0) >= cooldown;
   }
 
@@ -308,12 +618,11 @@ export class FarmGame {
 
   claimBonus() {
     const now = Date.now();
-    if (!this.canClaimBonus(now)) {
-      return { ok: false, reason: 'Бонус ещё перезаряжается' };
-    }
+    if (!this.canClaimBonus(now)) return { ok: false, reason: 'Бонус ещё перезаряжается' };
     const reward = 150 + (this.state.level - 1) * 50;
     this.state.coins += reward;
     this.state.lastBonusAt = now;
+    sound.playCoin();
     telegram.haptic('success');
     this.emit({ type: 'bonus', reward });
     return { ok: true, reward };

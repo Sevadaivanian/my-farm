@@ -59,10 +59,35 @@
       </div>
     </header>
 
-    <!-- Interactive Scenery Hotspots (Cat & Chicken) -->
+    <!-- Quick Feature Toolbar -->
+    <nav class="quick-bar" aria-label="Дополнительно">
+      <button class="quick-pill" id="btn-orders" type="button">
+        <span>📋 Заказы</span>
+        <span class="pill-dot" id="orders-dot" hidden></span>
+      </button>
+      <button class="quick-pill" id="btn-quests" type="button">
+        <span>🎯 Задания</span>
+        <span class="pill-dot" id="quests-dot" hidden></span>
+      </button>
+      <button class="quick-pill" id="btn-kitchen" type="button">
+        <span>🍳 Кухня</span>
+      </button>
+      <button class="quick-pill" id="btn-invite" type="button">
+        <span>🤝 Друг</span>
+      </button>
+      <button class="quick-pill quick-sound" id="btn-sound" type="button" aria-label="Звук">🔊</button>
+    </nav>
+
+    <!-- Interactive Scenery Hotspots (Cat, Chicken, Apple Tree, Barn) -->
     <div class="scenery-hotspots">
       <button class="hotspot hotspot-cat" id="hotspot-cat" type="button" aria-label="Погладить котика"></button>
-      <button class="hotspot hotspot-chicken" id="hotspot-chicken" type="button" aria-label="Покормить курочку"></button>
+      <button class="hotspot hotspot-chicken" id="hotspot-chicken" type="button" aria-label="Курочка">
+        <span class="hotspot-badge" id="chicken-badge" hidden>🥚</span>
+      </button>
+      <button class="hotspot hotspot-apple-tree" id="hotspot-apple-tree" type="button" aria-label="Собрать яблоки">
+        <span class="hotspot-badge" id="apple-badge" hidden>🍎</span>
+      </button>
+      <button class="hotspot hotspot-barn" id="hotspot-barn" type="button" aria-label="Кухня и амбар"></button>
     </div>
 
     <!-- Main Farm Content -->
@@ -144,6 +169,7 @@
           <span>СКЛАД</span>
         </div>
         <div class="warehouse-items" id="warehouse-items"></div>
+        <div class="warehouse-extras" id="warehouse-extras"></div>
       </section>
     </main>
 

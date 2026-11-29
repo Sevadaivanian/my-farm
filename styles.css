@@ -886,3 +886,169 @@ body {
   .game-btn { padding: 6px 8px; font-size: 13px; }
   .warehouse-slot .crop-svg { width: 25px; height: 25px; }
 }
+
+
+/* Quick Feature Toolbar */
+.quick-bar {
+  position: relative;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 2px 8px 0;
+}
+
+.quick-pill {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  border: 2px solid #3b1c05;
+  background: linear-gradient(180deg, rgba(255, 245, 220, 0.94) 0%, rgba(235, 207, 158, 0.94) 100%);
+  color: #3d1e07;
+  font-family: var(--font-main);
+  font-size: 11px;
+  font-weight: 900;
+  cursor: pointer;
+  box-shadow: 0 2px 0 #4d2407, 0 4px 8px rgba(0, 0, 0, 0.25);
+}
+
+.quick-pill:active {
+  transform: translateY(1px);
+}
+
+.quick-sound {
+  padding: 4px 7px;
+}
+
+.pill-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #ff3b30;
+  border: 1.5px solid #fff;
+  box-shadow: 0 0 4px rgba(255, 59, 48, 0.8);
+}
+
+.pill-dot[hidden] {
+  display: none;
+}
+
+/* Additional Scenery Hotspots */
+.hotspot-apple-tree {
+  right: 4%;
+  top: 4%;
+  width: 72px;
+  height: 72px;
+}
+
+.hotspot-barn {
+  right: 22%;
+  top: 6%;
+  width: 68px;
+  height: 54px;
+}
+
+.hotspot-badge {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  background: rgba(255, 248, 225, 0.96);
+  border: 2px solid #4d2407;
+  border-radius: 999px;
+  padding: 2px 6px;
+  font-size: 13px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+  animation: readyBounce 1.2s ease-in-out infinite;
+}
+
+.hotspot-badge[hidden] {
+  display: none;
+}
+
+/* Fertilizer quick button on plot */
+.plot-fert-btn {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  z-index: 3;
+  background: linear-gradient(180deg, #b86eff 0%, #7d2ae8 100%);
+  border: 1.5px solid #3c0f78;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 900;
+  padding: 1px 6px;
+  border-radius: 999px;
+  cursor: pointer;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.35);
+}
+
+/* Warehouse extras row */
+.warehouse-extras {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  padding: 5px 6px 2px;
+  font-size: 12px;
+  font-weight: 900;
+  color: #3e1e06;
+  background: rgba(255, 244, 220, 0.72);
+  border-radius: 8px;
+  margin-top: 4px;
+}
+
+.warehouse-extras:empty {
+  display: none;
+}
+
+.warehouse-extra-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  cursor: pointer;
+}
+
+.emoji-item-icon {
+  font-size: 28px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+}
+
+/* Streak badges inside quests modal */
+.streak-row {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.streak-day {
+  background: #f2dbb3;
+  border: 1.5px solid #c99c5b;
+  border-radius: 8px;
+  padding: 4px 2px;
+  text-align: center;
+  font-size: 10px;
+  font-weight: 900;
+  color: #5d320c;
+}
+
+.streak-day.done {
+  background: #9ef052;
+  border-color: #2f7c10;
+  color: #194406;
+}
+
+.streak-day.current {
+  background: #ffe359;
+  border-color: #9e6500;
+  color: #4d2c00;
+}
