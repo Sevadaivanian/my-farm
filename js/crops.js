@@ -5,13 +5,19 @@ import {
   BUILDINGS_CONFIG,
   CROPS_CONFIG,
   CROP_ORDER as SHARED_CROP_ORDER,
+  DECORATIONS_CONFIG,
   INITIAL_ECONOMY,
+  ORDER_CATEGORIES,
   PLOT_UNLOCK_COSTS as SHARED_PLOT_COSTS,
   PRODUCTION_RECIPES_CONFIG,
+  TERRITORIES_CONFIG,
   XP_REWARDS,
+  getBarnUpgradeCost,
+  getCurrentSeason,
+  getLeagueForLevel,
   getStageTitle,
   getXpForLevel,
-} from '../shared/economy.js?v=20261129b';
+} from '../shared/economy.js?v=20261129c';
 
 export const CROPS = CROPS_CONFIG;
 export const CROP_ORDER = SHARED_CROP_ORDER;
@@ -20,9 +26,15 @@ export {
   ANIMALS_CONFIG,
   ANIMAL_HOUSES_CONFIG,
   BUILDINGS_CONFIG,
+  DECORATIONS_CONFIG,
   INITIAL_ECONOMY,
+  ORDER_CATEGORIES,
   PRODUCTION_RECIPES_CONFIG,
+  TERRITORIES_CONFIG,
   XP_REWARDS,
+  getBarnUpgradeCost,
+  getCurrentSeason,
+  getLeagueForLevel,
   getStageTitle,
 };
 

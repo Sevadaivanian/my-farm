@@ -1,4 +1,18 @@
-import { fetchLeaderboard, fetchReferralInfo } from './api.js?v=20261129b';
+import {
+  apiAcceptFriend,
+  apiClaimGift,
+  apiGetCompetition,
+  apiGetFriendsList,
+  apiGetLeaderboards,
+  apiHelpHostFarm,
+  apiRemoveFriend,
+  apiRequestFriend,
+  apiSearchFriends,
+  apiSendGift,
+  apiVisitFarm,
+  fetchLeaderboard,
+  fetchReferralInfo,
+} from './api.js?v=20261129c';
 import {
   ACHIEVEMENTS,
   ALL_SELLABLE_ORDER,
@@ -8,22 +22,25 @@ import {
   COLLECTIONS,
   CROPS,
   CROP_ORDER,
+  DECORATIONS_CONFIG,
   EXTRA_ITEMS,
   FERTILIZER_PRICE,
   PRODUCTION_RECIPES_CONFIG,
   QUEST_TEMPLATES,
   RECIPES,
+  TERRITORIES_CONFIG,
   WATERING_CAN_PRICE,
   XP_REWARDS,
   getCropSvg,
+  getCurrentSeason,
   getItemIconHtml,
   getItemName,
   getItemSellPrice,
   xpForLevel,
-} from './crops.js?v=20261129b';
-import { FarmGame } from './game.js?v=20261129b';
-import { sound } from './sound.js?v=20261129b';
-import { telegram } from './telegram.js?v=20261129b';
+} from './crops.js?v=20261129c';
+import { FarmGame } from './game.js?v=20261129c';
+import { sound } from './sound.js?v=20261129c';
+import { telegram } from './telegram.js?v=20261129c';
 
 const game = new FarmGame();
 
@@ -57,7 +74,11 @@ const els = {
   animalsList: document.getElementById('animals-list'),
   bakeryList: document.getElementById('bakery-list'),
   barnList: document.getElementById('barn-list'),
+  socialList: document.getElementById('social-list'),
+  friendSearchInput: document.getElementById('friend-search-input'),
+  friendSearchBtn: document.getElementById('friend-search-btn'),
   soundBtn: document.getElementById('btn-sound'),
+  seasonPill: document.getElementById('season-pill'),
   weatherPill: document.getElementById('weather-pill'),
   weatherPillFields: document.getElementById('weather-pill-fields'),
   weatherRain: document.getElementById('weather-rain'),
@@ -114,6 +135,9 @@ function switchTab(tabName) {
   document.querySelectorAll('.nav-tab').forEach((btn) => {
     btn.classList.toggle('is-active', btn.dataset.tab === tabName);
   });
+  if (tabName === 'social') {
+    loadAndRenderSocial('');
+  }
   updateTutorialSpotlight();
 }
 
@@ -122,12 +146,17 @@ function renderHUD() {
   const needed = xpForLevel(level);
   const pct = Math.min(100, Math.round((xp / needed) * 100));
 
-  els.levelLabel.textContent = `Уровень ${level}`;
+  els.levelLabel.textContent = `Уровень ${level}${game.state.prestigeLevel ? ` ★${game.state.prestigeLevel}` : ''}`;
   els.xpBarFill.style.width = `${pct}%`;
   els.xpBarText.textContent = `${xp} / ${needed} Опыт`;
   els.coinsValue.textContent = String(coins);
   els.gemsValue.textContent = String(gems || 0);
   els.soundBtn.textContent = soundEnabled !== false ? '🔊' : '🔇';
+
+  const season = getCurrentSeason(Date.now());
+  if (els.seasonPill) {
+    els.seasonPill.textContent = `${season.icon} ${season.name} (${season.dayInSeason}/${season.totalDays})`;
+  }
 
   const now = Date.now();
   const readyCount = game.state.plots.filter((p) => game.getPlotStatus(p, now).status === 'ready').length;
@@ -681,6 +710,82 @@ function renderBarnScreen() {
     else showToast(res.reason);
   });
   els.barnList.appendChild(sellAllBtn);
+
+  // Stage 3: Territories
+  const terHead = document.createElement('div');
+  terHead.className = 'section-subhead';
+  terHead.textContent = '🌿 Территории фермы';
+  els.barnList.appendChild(terHead);
+
+  for (const zone of TERRITORIES_CONFIG) {
+    const unlocked = game.isTerritoryUnlocked(zone.id);
+    const row = document.createElement('div');
+    row.className = `modal-item-row ${game.state.level < zone.minLevel && !unlocked ? 'locked' : ''}`;
+    row.innerHTML = `
+      <div class="modal-item-icon"><span class="emoji-item-icon">${zone.icon}</span></div>
+      <div class="modal-item-info">
+        <div class="modal-item-title">${zone.name}</div>
+        <div class="modal-item-sub">${zone.bonusText} · с ${zone.minLevel} ур.</div>
+      </div>
+      <div class="modal-actions"></div>
+    `;
+    const btn = document.createElement('button');
+    btn.className = unlocked ? 'pill-btn green' : 'pill-btn blue';
+    btn.disabled = unlocked || game.state.level < zone.minLevel || game.state.coins < zone.cost;
+    btn.textContent = unlocked ? 'Открыто ✓' : `Открыть (${zone.cost} 🪙)`;
+    btn.addEventListener('click', () => {
+      const res = game.expandTerritory(zone.id);
+      if (res.ok) showToast(`Открыта территория «${zone.name}»!`);
+      else showToast(res.reason);
+    });
+    row.querySelector('.modal-actions').appendChild(btn);
+    els.barnList.appendChild(row);
+  }
+
+  // Stage 6: Decorations & Design Score
+  const decHead = document.createElement('div');
+  decHead.className = 'section-subhead';
+  decHead.textContent = `🎨 Декор фермы (объектов: ${(game.state.decorations || []).length})`;
+  els.barnList.appendChild(decHead);
+
+  for (const dec of DECORATIONS_CONFIG) {
+    const count = (game.state.decorations || []).filter((d) => d.decor_id === dec.id).length;
+    const priceLabel = dec.costGems > 0 ? `${dec.costGems} 💎` : `${dec.costCoins} 🪙`;
+    const canBuy = game.state.coins >= dec.costCoins && (game.state.gems || 0) >= dec.costGems;
+    const row = document.createElement('div');
+    row.className = 'modal-item-row';
+    row.innerHTML = `
+      <div class="modal-item-icon"><span class="emoji-item-icon">${dec.icon}</span></div>
+      <div class="modal-item-info">
+        <div class="modal-item-title">${dec.name} (×${count})</div>
+        <div class="modal-item-sub">Красота: +${dec.beauty} · Цена: ${priceLabel}</div>
+      </div>
+      <div class="modal-actions"></div>
+    `;
+    const btn = document.createElement('button');
+    btn.className = 'pill-btn orange';
+    btn.disabled = !canBuy;
+    btn.textContent = `Купить (${priceLabel})`;
+    btn.addEventListener('click', () => {
+      const res = game.buyDecor(dec.id);
+      if (res.ok) showToast(`Установлено: ${dec.name}!`);
+      else showToast(res.reason);
+    });
+    row.querySelector('.modal-actions').appendChild(btn);
+    els.barnList.appendChild(row);
+  }
+
+  // Stage 6: Prestige (level 50+)
+  if (game.state.level >= 50) {
+    const presBtn = document.createElement('button');
+    presBtn.className = 'pill-btn orange modal-footer-btn';
+    presBtn.textContent = `⭐ Активировать Престиж (Ур. ${(game.state.prestigeLevel || 0) + 1})`;
+    presBtn.addEventListener('click', () => {
+      const res = game.activatePrestige();
+      if (res.ok) showToast(`🌟 Престиж ${res.prestigeLevel} активирован!`);
+    });
+    els.barnList.appendChild(presBtn);
+  }
 }
 
 function updateTutorialSpotlight() {
@@ -818,32 +923,269 @@ function openCatModal() {
   openModal('cat', '🐱 Котик-помощник');
 }
 
-async function openLeaderboardModal() {
-  openModal('leaderboard', '🏆 Топ фермеров');
-  els.modalBody.innerHTML = '<div class="modal-item-row"><div class="modal-item-info"><div class="modal-item-title">Загрузка рейтинга...</div></div></div>';
-  const players = await fetchLeaderboard();
-  if (activeModalType !== 'leaderboard') return;
-  els.modalBody.innerHTML = '';
+async function loadAndRenderSocial(query = '') {
+  if (!els.socialList) return;
+  els.socialList.innerHTML = '<div class="modal-item-row"><div class="modal-item-info"><div class="modal-item-title">Загрузка...</div></div></div>';
 
-  if (!players) {
-    els.modalBody.innerHTML = `
+  const [listData, searchData] = await Promise.all([
+    apiGetFriendsList(),
+    query ? apiSearchFriends(query) : Promise.resolve(null),
+  ]);
+
+  els.socialList.innerHTML = '';
+
+  if (!listData && !searchData) {
+    els.socialList.innerHTML = `
       <div class="modal-item-row">
-        <div class="modal-item-icon"><span class="emoji-item-icon">📡</span></div>
+        <div class="modal-item-icon"><span class="emoji-item-icon">👥</span></div>
         <div class="modal-item-info">
-          <div class="modal-item-title">Сервер ещё не настроен</div>
-          <div class="modal-item-sub">Подключите код из папки <code>worker/</code> в Cloudflare.</div>
+          <div class="modal-item-title">Сообщество работает в Telegram</div>
+          <div class="modal-item-sub">Откройте игру через бота, чтобы искать друзей, дарить подарки и ходить в гости на фермы!</div>
         </div>
       </div>`;
     return;
   }
 
-  if (players.length === 0) {
-    els.modalBody.innerHTML = `
-      <div class="modal-item-row">
-        <div class="modal-item-icon"><span class="emoji-item-icon">🌱</span></div>
+  if (searchData?.players?.length) {
+    const h = document.createElement('div');
+    h.className = 'section-subhead';
+    h.textContent = '🔍 Результаты поиска';
+    els.socialList.appendChild(h);
+    for (const p of searchData.players) {
+      const row = document.createElement('div');
+      row.className = 'modal-item-row';
+      row.innerHTML = `
+        <div class="modal-item-icon"><span class="emoji-item-icon">🧑‍🌾</span></div>
         <div class="modal-item-info">
-          <div class="modal-item-title">Пока никого нет</div>
-          <div class="modal-item-sub">Откройте игру в Telegram, чтобы попасть на 1-е место!</div>
+          <div class="modal-item-title">${p.name}</div>
+          <div class="modal-item-sub">Уровень ${p.level}</div>
+        </div>
+        <div class="modal-actions"></div>
+      `;
+      const addBtn = document.createElement('button');
+      addBtn.className = 'pill-btn green';
+      addBtn.textContent = '+ Друг';
+      addBtn.addEventListener('click', async () => {
+        const res = await apiRequestFriend(p.telegram_id);
+        if (res?.ok) showToast(`Заявка отправлена: ${p.name}`);
+      });
+      const visitBtn = document.createElement('button');
+      visitBtn.className = 'pill-btn blue';
+      visitBtn.textContent = 'В гости';
+      visitBtn.addEventListener('click', () => openVisitHostModal(p.telegram_id));
+      row.querySelector('.modal-actions').append(addBtn, visitBtn);
+      els.socialList.appendChild(row);
+    }
+  }
+
+  if (listData?.gifts?.length) {
+    const h = document.createElement('div');
+    h.className = 'section-subhead';
+    h.textContent = '🎁 Входящие подарки';
+    els.socialList.appendChild(h);
+    for (const g of listData.gifts) {
+      const row = document.createElement('div');
+      row.className = 'modal-item-row';
+      row.innerHTML = `
+        <div class="modal-item-icon"><span class="emoji-item-icon">🎁</span></div>
+        <div class="modal-item-info">
+          <div class="modal-item-title">Подарок от ${g.sender_name}</div>
+          <div class="modal-item-sub">+${g.amount} 🪙</div>
+        </div>
+        <div class="modal-actions"></div>
+      `;
+      const claimBtn = document.createElement('button');
+      claimBtn.className = 'pill-btn green';
+      claimBtn.textContent = 'Забрать';
+      claimBtn.addEventListener('click', async () => {
+        const res = await apiClaimGift(g.id);
+        if (res?.ok) {
+          game.applyServerSnapshot(res);
+          game.emit({ type: 'serverSync' });
+          showToast(`Получен подарок +${res.amount} 🪙!`);
+          loadAndRenderSocial(query);
+        }
+      });
+      row.querySelector('.modal-actions').appendChild(claimBtn);
+      els.socialList.appendChild(row);
+    }
+  }
+
+  if (listData?.incoming?.length) {
+    const h = document.createElement('div');
+    h.className = 'section-subhead';
+    h.textContent = '📩 Заявки в друзья';
+    els.socialList.appendChild(h);
+    for (const req of listData.incoming) {
+      const row = document.createElement('div');
+      row.className = 'modal-item-row';
+      row.innerHTML = `
+        <div class="modal-item-icon"><span class="emoji-item-icon">👋</span></div>
+        <div class="modal-item-info">
+          <div class="modal-item-title">${req.name}</div>
+          <div class="modal-item-sub">Уровень ${req.level}</div>
+        </div>
+        <div class="modal-actions"></div>
+      `;
+      const accBtn = document.createElement('button');
+      accBtn.className = 'pill-btn green';
+      accBtn.textContent = 'Принять';
+      accBtn.addEventListener('click', async () => {
+        await apiAcceptFriend(req.friend_id);
+        showToast(`${req.name} добавлен в друзья!`);
+        loadAndRenderSocial(query);
+      });
+      row.querySelector('.modal-actions').appendChild(accBtn);
+      els.socialList.appendChild(row);
+    }
+  }
+
+  const fHead = document.createElement('div');
+  fHead.className = 'section-subhead';
+  fHead.textContent = `👥 Ваши друзья (${(listData?.friends || []).length})`;
+  els.socialList.appendChild(fHead);
+
+  if (!listData?.friends?.length) {
+    const empty = document.createElement('div');
+    empty.className = 'modal-item-row';
+    empty.innerHTML = '<div class="modal-item-info"><div class="modal-item-sub">Пока нет друзей. Найдите игроков через поиск выше или пригласите друга!</div></div>';
+    els.socialList.appendChild(empty);
+  } else {
+    for (const f of listData.friends) {
+      const row = document.createElement('div');
+      row.className = 'modal-item-row';
+      row.innerHTML = `
+        <div class="modal-item-icon"><span class="emoji-item-icon">🏡</span></div>
+        <div class="modal-item-info">
+          <div class="modal-item-title">${f.name}</div>
+          <div class="modal-item-sub">Ур. ${f.level} · 🪙 ${f.coins} · ${f.status === 'accepted' ? 'Друг' : 'Ожидание'}</div>
+        </div>
+        <div class="modal-actions"></div>
+      `;
+      const visitBtn = document.createElement('button');
+      visitBtn.className = 'pill-btn blue';
+      visitBtn.textContent = 'В гости';
+      visitBtn.addEventListener('click', () => openVisitHostModal(f.friend_id));
+
+      const remBtn = document.createElement('button');
+      remBtn.className = 'pill-btn red';
+      remBtn.textContent = '✕';
+      remBtn.addEventListener('click', async () => {
+        await apiRemoveFriend(f.friend_id);
+        loadAndRenderSocial(query);
+      });
+      row.querySelector('.modal-actions').append(visitBtn, remBtn);
+      els.socialList.appendChild(row);
+    }
+  }
+}
+
+async function openVisitHostModal(hostId) {
+  openModal('visit', '🏡 В гостях на ферме');
+  els.modalBody.innerHTML = '<div class="modal-item-row"><div class="modal-item-info"><div class="modal-item-title">Загрузка фермы...</div></div></div>';
+  const data = await apiVisitFarm(hostId);
+  if (activeModalType !== 'visit') return;
+  els.modalBody.innerHTML = '';
+  if (!data?.ok) {
+    els.modalBody.innerHTML = '<div class="modal-item-row"><div class="modal-item-info"><div class="modal-item-title">Не удалось загрузить ферму</div></div></div>';
+    return;
+  }
+
+  const infoRow = document.createElement('div');
+  infoRow.className = 'modal-item-row';
+  infoRow.innerHTML = `
+    <div class="modal-item-icon"><span class="emoji-item-icon">🧑‍🌾</span></div>
+    <div class="modal-item-info">
+      <div class="modal-item-title">${data.host.name} (Ур. ${data.host.level})</div>
+      <div class="modal-item-sub">Грядок: ${data.plots.length} · Животных: ${data.animals.length} · Декора: ${data.decor.length}</div>
+    </div>
+  `;
+  els.modalBody.appendChild(infoRow);
+
+  const helpBtn = document.createElement('button');
+  helpBtn.className = data.alreadyHelpedToday ? 'pill-btn orange modal-footer-btn' : 'pill-btn green modal-footer-btn';
+  helpBtn.disabled = data.alreadyHelpedToday;
+  helpBtn.textContent = data.alreadyHelpedToday ? 'Сегодня вы уже помогли ✓' : '💧 Полить грядку друга (+15 🪙 +5 XP)';
+  helpBtn.addEventListener('click', async () => {
+    const res = await apiHelpHostFarm(hostId);
+    if (res?.ok) {
+      game.applyServerSnapshot(res);
+      game.emit({ type: 'serverSync' });
+      showToast('Вы помогли соседу! +15 🪙 +5 XP');
+      openVisitHostModal(hostId);
+    } else {
+      showToast(res?.error || 'Не удалось помочь');
+    }
+  });
+  els.modalBody.appendChild(helpBtn);
+
+  const giftBtn = document.createElement('button');
+  giftBtn.className = 'pill-btn blue modal-footer-btn';
+  giftBtn.textContent = '🎁 Отправить подарок (+25 🪙 другу)';
+  giftBtn.addEventListener('click', async () => {
+    const res = await apiSendGift(hostId);
+    if (res?.ok) showToast(`Подарок отправлен для ${data.host.name}!`);
+  });
+  els.modalBody.appendChild(giftBtn);
+}
+
+async function openLeaderboardModal(tabType = 'xp') {
+  openModal('leaderboard', '🏆 Рейтинги и Турниры');
+  els.modalBody.innerHTML = '<div class="modal-item-row"><div class="modal-item-info"><div class="modal-item-title">Загрузка...</div></div></div>';
+
+  const tabs = [
+    { id: 'xp', label: '⭐ Опыт' },
+    { id: 'wealth', label: '💰 Богатство' },
+    { id: 'production', label: '🏭 Произв.' },
+    { id: 'animals', label: '🐄 Скот' },
+    { id: 'design', label: '🎨 Дизайн' },
+    { id: 'competition', label: '🏅 Турнир' },
+  ];
+
+  const isComp = tabType === 'competition';
+  const data = isComp ? await apiGetCompetition() : await apiGetLeaderboards(tabType);
+  if (activeModalType !== 'leaderboard') return;
+  els.modalBody.innerHTML = '';
+
+  const tabsRow = document.createElement('div');
+  tabsRow.className = 'tab-chips-row';
+  for (const t of tabs) {
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.className = `tab-chip ${t.id === tabType ? 'is-active' : ''}`;
+    chip.textContent = t.label;
+    chip.addEventListener('click', () => openLeaderboardModal(t.id));
+    tabsRow.appendChild(chip);
+  }
+  els.modalBody.appendChild(tabsRow);
+
+  if (isComp) {
+    if (!data?.ok) {
+      els.modalBody.innerHTML += '<div class="modal-item-row"><div class="modal-item-info"><div class="modal-item-sub">Откройте в Telegram для участия в недельном чемпионате!</div></div></div>';
+      return;
+    }
+    const hdr = document.createElement('div');
+    hdr.className = 'modal-item-row';
+    hdr.innerHTML = `<div class="modal-item-info"><div class="modal-item-title">${data.title}</div><div class="modal-item-sub">Ваша лига: <b>${data.league.name}</b></div></div>`;
+    els.modalBody.appendChild(hdr);
+    for (let i = 0; i < data.entries.length; i++) {
+      const e = data.entries[i];
+      const row = document.createElement('div');
+      row.className = 'modal-item-row';
+      row.innerHTML = `<div class="modal-item-info"><div class="modal-item-title">#${i + 1} ${e.name} (Ур. ${e.level})</div><div class="modal-item-sub">Очки турнира: <b>${e.score}</b></div></div>`;
+      els.modalBody.appendChild(row);
+    }
+    return;
+  }
+
+  const players = data?.players || (await fetchLeaderboard());
+  if (!players) {
+    els.modalBody.innerHTML += `
+      <div class="modal-item-row">
+        <div class="modal-item-icon"><span class="emoji-item-icon">📡</span></div>
+        <div class="modal-item-info">
+          <div class="modal-item-title">Сервер недоступен</div>
+          <div class="modal-item-sub">Проверьте подключение к Cloudflare Worker.</div>
         </div>
       </div>`;
     return;
@@ -852,13 +1194,14 @@ async function openLeaderboardModal() {
   players.forEach((p, idx) => {
     const medal = idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `#${idx + 1}`;
     const canHelp = game.canHelpNeighbor(p.telegram_id);
+    const metricText = p.metric !== undefined ? ` · Показатель: ${p.metric}` : '';
     const row = document.createElement('div');
     row.className = 'modal-item-row';
     row.innerHTML = `
       <div class="modal-item-icon"><span class="emoji-item-icon">${medal}</span></div>
       <div class="modal-item-info">
         <div class="modal-item-title">${p.name}${p.username ? ` (@${p.username})` : ''}</div>
-        <div class="modal-item-sub">Уровень ${p.level} · 🪙 ${p.coins}</div>
+        <div class="modal-item-sub">Уровень ${p.level} · 🪙 ${p.coins}${metricText}</div>
       </div>
       <div class="modal-actions"></div>
     `;
@@ -1397,7 +1740,10 @@ document.getElementById('btn-plant').addEventListener('click', () => openPlantMo
 document.getElementById('btn-shop').addEventListener('click', openShopModal);
 document.getElementById('btn-sell').addEventListener('click', openSellModal);
 document.getElementById('btn-quests').addEventListener('click', openQuestsModal);
-document.getElementById('btn-leaderboard').addEventListener('click', openLeaderboardModal);
+document.getElementById('btn-leaderboard').addEventListener('click', () => openLeaderboardModal('xp'));
+if (els.friendSearchBtn) {
+  els.friendSearchBtn.addEventListener('click', () => loadAndRenderSocial(els.friendSearchInput?.value || ''));
+}
 document.getElementById('btn-invite').addEventListener('click', openInviteModal);
 document.getElementById('btn-sound').addEventListener('click', () => {
   const on = game.toggleSound();

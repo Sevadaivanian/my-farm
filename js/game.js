@@ -1,9 +1,12 @@
 import {
+  apiActivatePrestige,
   apiBuildBuilding,
   apiBuyAnimal,
+  apiBuyDecor,
   apiBuySeed,
   apiCollectAnimal,
   apiCollectProduction,
+  apiExpandTerritory,
   apiFeedAnimal,
   apiGetFarmState,
   apiHarvestCrop,
@@ -12,8 +15,9 @@ import {
   apiStartProduction,
   apiUnlockPlot,
   apiUpgradeAnimalHouse,
+  apiUpgradeBarn,
   apiWaterCrop,
-} from './api.js?v=20261129b';
+} from './api.js?v=20261129c';
 import {
   ACHIEVEMENTS,
   ALL_SELLABLE_ORDER,
@@ -27,6 +31,7 @@ import {
   COW_COOLDOWN_MS,
   CROPS,
   CROP_ORDER,
+  DECORATIONS_CONFIG,
   FERTILIZER_PRICE,
   PLOT_UNLOCK_COSTS,
   PRODUCTION_RECIPES_CONFIG,
@@ -34,11 +39,13 @@ import {
   RECIPES,
   SHEEP_COOLDOWN_MS,
   STORY_QUESTS,
+  TERRITORIES_CONFIG,
   WATERING_CAN_PRICE,
   XP_REWARDS,
+  getBarnUpgradeCost,
   getItemSellPrice,
   xpForLevel,
-} from './crops.js?v=20261129b';
+} from './crops.js?v=20261129c';
 import { sound } from './sound.js?v=20261129b';
 import { telegram } from './telegram.js?v=20261129b';
 
@@ -127,6 +134,9 @@ export function createInitialState(now = Date.now()) {
       { building_id: 'bakery', level: 1, unlocked: 1 },
     ],
     productionQueue: [],
+    expansions: [],
+    decorations: [],
+    prestigeLevel: 0,
     streak: { count: 0, lastClaimDate: '' },
     dailyQuests: createDailyQuestsState(getTodayKey(now)),
     friendInviteClaimed: false,
@@ -250,6 +260,15 @@ export class FarmGame {
         startTime: j.startTime ? j.startTime + offset : 0,
         readyTime: j.readyTime ? j.readyTime + offset : 0,
       }));
+    }
+    if (Array.isArray(snap.expansions)) {
+      this.state.expansions = snap.expansions;
+    }
+    if (Array.isArray(snap.decorations)) {
+      this.state.decorations = snap.decorations;
+    }
+    if (snap.player.prestigeLevel !== undefined) {
+      this.state.prestigeLevel = snap.player.prestigeLevel;
     }
   }
 
@@ -774,8 +793,7 @@ export class FarmGame {
   }
 
   getBarnUpgradeCost() {
-    const cap = this.state.barnCapacity || 60;
-    return 180 + Math.floor((cap - 60) / 30) * 160;
+    return getBarnUpgradeCost(this.state.barnCapacity || 60);
   }
 
   upgradeBarn() {
@@ -786,7 +804,75 @@ export class FarmGame {
     sound.playLevelUp();
     telegram.haptic('success');
     this.emit({ type: 'upgradeBarn', capacity: this.state.barnCapacity });
+    apiUpgradeBarn().then((snap) => {
+      if (snap?.ok) {
+        this.applyServerSnapshot(snap);
+        this.emit({ type: 'serverSync' });
+      }
+    });
     return { ok: true, capacity: this.state.barnCapacity };
+  }
+
+  // Stage 3 & 6: Territories, Decorations & Prestige
+  isTerritoryUnlocked(zoneId) {
+    return (this.state.expansions || []).some((e) => e.zone_id === zoneId);
+  }
+
+  expandTerritory(zoneId) {
+    const zone = TERRITORIES_CONFIG.find((z) => z.id === zoneId);
+    if (!zone) return { ok: false, reason: 'Территория не найдена' };
+    if (this.state.level < zone.minLevel) return { ok: false, reason: `Нужен ${zone.minLevel} уровень` };
+    if (this.isTerritoryUnlocked(zoneId)) return { ok: false, reason: 'Уже открыто' };
+    if (this.state.coins < zone.cost) return { ok: false, reason: 'Недостаточно монет' };
+
+    this.state.coins -= zone.cost;
+    this.state.expansions = [...(this.state.expansions || []), { zone_id: zoneId, purchased_at: Date.now() }];
+    sound.playLevelUp();
+    telegram.haptic('success');
+    this.emit({ type: 'expandTerritory', zoneId });
+    apiExpandTerritory(zoneId).then((snap) => {
+      if (snap?.ok) {
+        this.applyServerSnapshot(snap);
+        this.emit({ type: 'serverSync' });
+      }
+    });
+    return { ok: true };
+  }
+
+  buyDecor(decorId) {
+    const cfg = DECORATIONS_CONFIG.find((d) => d.id === decorId);
+    if (!cfg) return { ok: false, reason: 'Декорация не найдена' };
+    if (this.state.coins < cfg.costCoins) return { ok: false, reason: 'Недостаточно монет' };
+    if ((this.state.gems || 0) < cfg.costGems) return { ok: false, reason: 'Недостаточно кристаллов (💎)' };
+
+    this.state.coins -= cfg.costCoins;
+    this.state.gems = (this.state.gems || 0) - cfg.costGems;
+    this.state.decorations = [...(this.state.decorations || []), { id: Date.now(), decor_id: decorId, x: 0, y: 0 }];
+    sound.playLevelUp();
+    telegram.haptic('success');
+    this.emit({ type: 'buyDecor', decorId });
+    apiBuyDecor(decorId).then((snap) => {
+      if (snap?.ok) {
+        this.applyServerSnapshot(snap);
+        this.emit({ type: 'serverSync' });
+      }
+    });
+    return { ok: true };
+  }
+
+  activatePrestige() {
+    if (this.state.level < 50) return { ok: false, reason: 'Престиж доступен с 50 уровня' };
+    this.state.prestigeLevel = (this.state.prestigeLevel || 0) + 1;
+    sound.playLevelUp();
+    telegram.haptic('success');
+    this.emit({ type: 'prestige', prestigeLevel: this.state.prestigeLevel });
+    apiActivatePrestige().then((snap) => {
+      if (snap?.ok) {
+        this.applyServerSnapshot(snap);
+        this.emit({ type: 'serverSync' });
+      }
+    });
+    return { ok: true, prestigeLevel: this.state.prestigeLevel };
   }
 
   // Speed up animal with 1 gem

@@ -293,3 +293,55 @@ export const PRODUCTION_RECIPES_CONFIG = [
     minLevel: 3,
   },
 ];
+
+
+export const TERRITORIES_CONFIG = [
+  { id: 'meadow_east', name: 'Восточный луг', icon: '🌿', cost: 400, minLevel: 2, bonusText: 'Открывает восточные угодья' },
+  { id: 'orchard_north', name: 'Северный сад', icon: '🍏', cost: 850, minLevel: 3, bonusText: 'Ускоряет рост в саду' },
+  { id: 'river_south', name: 'Южный берег', icon: '🏞️', cost: 1400, minLevel: 5, bonusText: 'Речной причал для торговли' },
+  { id: 'forest_west', name: 'Западная роща', icon: '🌲', cost: 2200, minLevel: 7, bonusText: 'Элитные земли империи' },
+];
+
+export function getBarnUpgradeCost(currentCapacity = 60) {
+  return 180 + Math.floor((currentCapacity - 60) / 30) * 160;
+}
+
+export const ORDER_CATEGORIES = {
+  normal: { id: 'normal', label: 'Обычный', xp: XP_REWARDS.orderNormal, mult: 1.35, gems: 0, minLevel: 1 },
+  large: { id: 'large', label: 'Крупный', xp: XP_REWARDS.orderLarge, mult: 1.55, gems: 0, minLevel: 2 },
+  special: { id: 'special', label: 'Особый', xp: XP_REWARDS.orderSpecial, mult: 1.75, gems: 1, minLevel: 3 },
+};
+
+
+export const DECORATIONS_CONFIG = [
+  { id: 'fence', name: 'Деревянный забор', icon: '🪵', costCoins: 80, costGems: 0, beauty: 5 },
+  { id: 'flowerbed', name: 'Цветочная клумба', icon: '🌷', costCoins: 150, costGems: 0, beauty: 10 },
+  { id: 'lantern', name: 'Садовый фонарь', icon: '🏮', costCoins: 120, costGems: 0, beauty: 8 },
+  { id: 'fountain', name: 'Каменный фонтан', icon: '⛲', costCoins: 0, costGems: 2, beauty: 18 },
+  { id: 'statue', name: 'Статуя фермера', icon: '🗽', costCoins: 0, costGems: 4, beauty: 30 },
+];
+
+export const SEASONS_CONFIG = [
+  { id: 'spring', name: 'Весна', icon: '🌸', bonusText: '+10% XP за все действия' },
+  { id: 'summer', name: 'Лето', icon: '☀️', bonusText: '+10% монет с продаж' },
+  { id: 'autumn', name: 'Осень', icon: '🍂', bonusText: 'Щедрые заказы соседей' },
+  { id: 'winter', name: 'Зима', icon: '❄️', bonusText: 'Уютная зимняя ферма' },
+];
+
+export function getCurrentSeason(now = Date.now()) {
+  const days = Math.floor(now / (24 * 60 * 60 * 1000));
+  const idx = Math.floor(days / 30) % SEASONS_CONFIG.length;
+  const dayInSeason = (days % 30) + 1;
+  return { ...SEASONS_CONFIG[idx], dayInSeason, totalDays: 30 };
+}
+
+export function getCompetitionWeekKey(now = Date.now()) {
+  const weekNum = Math.floor(now / (7 * 24 * 60 * 60 * 1000));
+  return `week_${weekNum}`;
+}
+
+export function getLeagueForLevel(level) {
+  if (level <= 5) return { id: 'beginners', name: 'Начинающие' };
+  if (level <= 15) return { id: 'experienced', name: 'Опытные' };
+  return { id: 'pros', name: 'Профессионалы' };
+}

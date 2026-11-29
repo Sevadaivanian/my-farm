@@ -32,3 +32,13 @@
 - `POST /api/buildings/build` — `{ buildingId, requestId }` — постройка здания (`cheese_dairy`, `juice_press`, `textile_mill`).
 - `POST /api/production/start` — `{ recipeId, requestId }` — запуск рецепта в очередь производства.
 - `POST /api/production/collect` — `{ jobId, requestId }` — сбор готового товара (`+3 XP`).
+
+
+---
+
+## Этапы 3–6 — Территории, Заказы, Социалка, Рейтинги, Декор и Престиж
+- `POST /api/farm/expand-territory`, `POST /api/barn/upgrade`, `POST /api/orders/fulfill`, `POST /api/orders/refresh`
+- `GET /api/friends/search?q=...`, `GET /api/friends/list`, `POST /api/friends/request`, `POST /api/friends/accept`, `POST /api/friends/remove`
+- `GET /api/visits/:hostId`, `POST /api/visits/help`, `POST /api/gifts/send`, `POST /api/gifts/claim`
+- `GET /api/leaderboards?type=xp|wealth|production|animals|design`, `GET /api/competitions/current`
+- `GET /api/season`, `POST /api/decor/buy`, `POST /api/prestige/activate`

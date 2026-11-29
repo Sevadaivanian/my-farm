@@ -128,3 +128,85 @@ export async function fetchReferralInfo() {
     return null;
   }
 }
+
+
+// Stage 3: Territories, Barn, Orders
+export const apiExpandTerritory = (zoneId) => apiPost('/api/farm/expand-territory', { zoneId });
+export const apiUpgradeBarn = () => apiPost('/api/barn/upgrade', {});
+export const apiFulfillServerOrder = (orderId) => apiPost('/api/orders/fulfill', { orderId });
+export const apiRefreshOrders = () => apiPost('/api/orders/refresh', {});
+
+// Stage 4: Social System
+export async function apiSearchFriends(q = '') {
+  const initData = getInitData();
+  if (!initData) return null;
+  try {
+    const res = await fetch(`${API_BASE_URL}/api/friends/search?q=${encodeURIComponent(q)}`, {
+      headers: { 'X-Telegram-Init-Data': initData },
+    });
+    return res.ok ? await res.json() : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function apiGetFriendsList() {
+  const initData = getInitData();
+  if (!initData) return null;
+  try {
+    const res = await fetch(`${API_BASE_URL}/api/friends/list`, {
+      headers: { 'X-Telegram-Init-Data': initData },
+    });
+    return res.ok ? await res.json() : null;
+  } catch {
+    return null;
+  }
+}
+
+export const apiRequestFriend = (targetId) => apiPost('/api/friends/request', { targetId });
+export const apiAcceptFriend = (friendId) => apiPost('/api/friends/accept', { friendId });
+export const apiRemoveFriend = (friendId) => apiPost('/api/friends/remove', { friendId });
+
+export async function apiVisitFarm(hostId) {
+  const initData = getInitData();
+  if (!initData) return null;
+  try {
+    const res = await fetch(`${API_BASE_URL}/api/visits/${encodeURIComponent(hostId)}`, {
+      headers: { 'X-Telegram-Init-Data': initData },
+    });
+    return res.ok ? await res.json() : null;
+  } catch {
+    return null;
+  }
+}
+
+export const apiHelpHostFarm = (hostId) => apiPost('/api/visits/help', { hostId });
+export const apiSendGift = (receiverId) => apiPost('/api/gifts/send', { receiverId });
+export const apiClaimGift = (giftId) => apiPost('/api/gifts/claim', { giftId });
+
+// Stage 5: 5 Leaderboards & Competitions
+export async function apiGetLeaderboards(type = 'xp') {
+  try {
+    const res = await fetch(`${API_BASE_URL}/api/leaderboards?type=${encodeURIComponent(type)}`);
+    return res.ok ? await res.json() : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function apiGetCompetition() {
+  const initData = getInitData();
+  if (!initData) return null;
+  try {
+    const res = await fetch(`${API_BASE_URL}/api/competitions/current`, {
+      headers: { 'X-Telegram-Init-Data': initData },
+    });
+    return res.ok ? await res.json() : null;
+  } catch {
+    return null;
+  }
+}
+
+// Stage 6: Decorations & Prestige
+export const apiBuyDecor = (decorId) => apiPost('/api/decor/buy', { decorId });
+export const apiActivatePrestige = () => apiPost('/api/prestige/activate', {});

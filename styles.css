@@ -1477,9 +1477,9 @@ body {
   position: relative;
   z-index: 6;
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  gap: 4px;
-  padding: 6px 8px max(8px, env(safe-area-inset-bottom));
+  grid-template-columns: repeat(6, 1fr);
+  gap: 3px;
+  padding: 5px 6px max(8px, env(safe-area-inset-bottom));
   background: linear-gradient(180deg, #9f5a20 0%, #6f390e 100%);
   border-top: 2.5px solid #3b1c05;
   box-shadow: 0 -4px 12px rgba(0, 0, 0, 0.38);
@@ -1537,4 +1537,53 @@ body {
 
 .plots-grid.is-compact .plot-soil {
   min-height: 72px;
+}
+
+
+/* Season badge, Social Search & Ranking Tabs */
+.season-pill {
+  border-color: #ff9fd6;
+  color: #ffe8f5;
+}
+
+.social-search-row {
+  display: flex;
+  gap: 6px;
+}
+
+.social-search-input {
+  flex: 1;
+  min-width: 0;
+  border-radius: 10px;
+  border: 2px solid #5d320c;
+  background: #fff8ea;
+  padding: 6px 10px;
+  font-family: var(--font-main);
+  font-size: 13px;
+  font-weight: 700;
+  color: #3d1e07;
+}
+
+.tab-chips-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-bottom: 4px;
+}
+
+.tab-chip {
+  border: 1.8px solid #5d320c;
+  border-radius: 999px;
+  padding: 4px 9px;
+  font-family: var(--font-main);
+  font-size: 11px;
+  font-weight: 900;
+  background: #f2dbb3;
+  color: #3d1e07;
+  cursor: pointer;
+}
+
+.tab-chip.is-active {
+  background: linear-gradient(180deg, #ffe44d 0%, #e69d0e 100%);
+  color: #2b1503;
 }

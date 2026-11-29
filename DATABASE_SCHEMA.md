@@ -32,3 +32,14 @@
 8. **`animals`** — купленные животные с UTC-таймерами (`start_time`, `ready_time`, `status`).
 9. **`buildings`** — построенные производственные здания (`mill`, `bakery`, `cheese_dairy`, `juice_press`, `textile_mill`).
 10. **`production_queue`** — очередь переработки товаров с UTC-таймерами.
+
+
+## Таблицы Этапов 3–6 (`0004`–`0006`)
+11. **`farm_expansions`** — открытые территории фермы.
+12. **`orders`** — заказы 3 категорий (`normal`, `large`, `special`) с `expires_at`.
+13. **`friends`** — двусторонняя система друзей (`pending`, `accepted`).
+14. **`gifts`** — подарки между игроками.
+15. **`neighbor_visits`** — учёт ежедневной помощи соседям.
+16. **`competition_scores`** — очки 7-дневных соревнований по 3 лигам.
+17. **`player_metrics`** — метрики для 5 рейтингов (`net_worth`, `production_count`, `animal_score`, `design_score`).
+18. **`farm_decorations`** — декорации и оценка оформления.

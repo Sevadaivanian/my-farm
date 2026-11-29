@@ -5,12 +5,19 @@ import {
   BUILDINGS_CONFIG,
   CROPS_CONFIG,
   CROP_ORDER,
+  DECORATIONS_CONFIG,
   INITIAL_ECONOMY,
   LEVEL_XP_TABLE,
+  ORDER_CATEGORIES,
   PLOT_UNLOCK_COSTS,
   PRESTIGE_XP_STEP,
   PRODUCTION_RECIPES_CONFIG,
+  TERRITORIES_CONFIG,
   XP_REWARDS,
+  getBarnUpgradeCost,
+  getCompetitionWeekKey,
+  getCurrentSeason,
+  getLeagueForLevel,
   getXpForLevel,
 } from '../../shared/economy.js';
 
@@ -315,6 +322,7 @@ async function buildFarmStateResponse(db, tgId, now) {
 
   return {
     serverTime: now,
+    season: getCurrentSeason(now),
     player: {
       id: player.telegram_id,
       name: player.name,
@@ -333,7 +341,84 @@ async function buildFarmStateResponse(db, tgId, now) {
     animals,
     buildings: buildingRows || [],
     productionQueue,
+    expansions: (await db.prepare('SELECT zone_id, purchased_at FROM farm_expansions WHERE player_id = ?').bind(tgId).all().catch(() => ({ results: [] }))).results || [],
+    orders: (await db.prepare("SELECT id, category, customer_name, requirements_json, reward_coins, reward_xp, reward_gems, expires_at FROM orders WHERE player_id = ? AND status = 'active' ORDER BY id ASC").bind(tgId).all().catch(() => ({ results: [] }))).results || [],
+    decorations: (await db.prepare('SELECT id, decor_id, x, y FROM farm_decorations WHERE player_id = ? ORDER BY id ASC').bind(tgId).all().catch(() => ({ results: [] }))).results || [],
+    metrics: (await db.prepare('SELECT net_worth, production_count, animal_score, design_score FROM player_metrics WHERE player_id = ?').bind(tgId).first().catch(() => null)) || { net_worth: player.coins, production_count: 0, animal_score: animals.length * 10, design_score: 0 },
   };
+}
+
+const ORDER_CUSTOMERS = ['Бабушка Аня', 'Пекарь Макс', 'Шеф Оливия', 'Сосед Иван', 'Купец Лео'];
+
+function getServerItemSellPrice(id) {
+  if (CROPS_CONFIG[id]) return CROPS_CONFIG[id].sellPrice;
+  const rec = PRODUCTION_RECIPES_CONFIG.find((r) => r.outputId === id);
+  if (rec) return rec.sellPrice;
+  const animalProd = Object.values(ANIMALS_CONFIG).find((a) => a.productId === id);
+  if (animalProd) return 75;
+  return 40;
+}
+
+function buildOrderPayload(level, categoryId, idx, now) {
+  const cat = ORDER_CATEGORIES[categoryId] || ORDER_CATEGORIES.normal;
+  const unlockedCrops = CROP_ORDER.filter((c) => CROPS_CONFIG[c].unlockLevel <= level);
+  const pool = categoryId === 'normal'
+    ? [...unlockedCrops, 'egg']
+    : categoryId === 'large'
+      ? [...unlockedCrops, 'flour', 'bread', 'milk', 'cheese']
+      : ['pie', 'cheese', 'juice', 'fabric', ...unlockedCrops];
+
+  const first = pool[Math.floor(Math.random() * pool.length)];
+  const second = pool[(pool.indexOf(first) + 1) % pool.length];
+  const req = {};
+  req[first] = categoryId === 'normal' ? 2 + (idx % 2) : categoryId === 'large' ? 3 + (idx % 3) : 2;
+  if (second && second !== first && categoryId !== 'normal') {
+    req[second] = 1 + (idx % 2);
+  }
+  let base = 0;
+  for (const [k, q] of Object.entries(req)) base += getServerItemSellPrice(k) * q;
+  return {
+    category: cat.id,
+    customerName: ORDER_CUSTOMERS[(idx + Math.floor(Math.random() * ORDER_CUSTOMERS.length)) % ORDER_CUSTOMERS.length],
+    requirementsJson: JSON.stringify(req),
+    rewardCoins: Math.round(base * cat.mult),
+    rewardXp: cat.xp,
+    rewardGems: cat.gems,
+    expiresAt: now + 6 * 60 * 60 * 1000,
+  };
+}
+
+async function ensureActiveOrders(db, tgId, level, now) {
+  const { results } = await db.prepare("SELECT id FROM orders WHERE player_id = ? AND status = 'active' AND expires_at > ?")
+    .bind(tgId, now)
+    .all()
+    .catch(() => ({ results: [] }));
+  if ((results || []).length >= 3) return;
+  const cats = ['normal', level >= 2 ? 'large' : 'normal', level >= 3 ? 'special' : 'normal'];
+  for (let i = (results || []).length; i < 3; i++) {
+    const o = buildOrderPayload(level, cats[i], i, now);
+    await db.prepare(
+      `INSERT INTO orders (player_id, category, customer_name, requirements_json, reward_coins, reward_xp, reward_gems, expires_at, status, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)`
+    ).bind(tgId, o.category, o.customerName, o.requirementsJson, o.rewardCoins, o.rewardXp, o.rewardGems, o.expiresAt, now).run().catch(() => {});
+  }
+}
+
+async function bumpCompetitionAndMetrics(db, tgId, level, coins, points, prodInc, now) {
+  const weekKey = getCompetitionWeekKey(now);
+  const league = getLeagueForLevel(level).id;
+  await db.batch([
+    db.prepare(
+      `INSERT INTO competition_scores (week_key, player_id, league, score, updated_at)
+       VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(week_key, player_id) DO UPDATE SET score = score + ?, updated_at = ?`
+    ).bind(weekKey, tgId, league, points, now, points, now),
+    db.prepare(
+      `INSERT INTO player_metrics (player_id, net_worth, production_count, animal_score, design_score)
+       VALUES (?, ?, ?, 0, 0)
+       ON CONFLICT(player_id) DO UPDATE SET net_worth = ?, production_count = production_count + ?`
+    ).bind(tgId, coins, prodInc, coins, prodInc),
+  ]).catch(() => {});
 }
 
 export default {
@@ -362,19 +447,44 @@ export default {
         animals: ANIMALS_CONFIG,
         buildings: BUILDINGS_CONFIG,
         recipes: PRODUCTION_RECIPES_CONFIG,
+        territories: TERRITORIES_CONFIG,
+        orderCategories: ORDER_CATEGORIES,
+        decorations: DECORATIONS_CONFIG,
+        season: getCurrentSeason(now),
       });
+    }
+
+    if (url.pathname === '/api/season' && request.method === 'GET') {
+      return jsonResponse({ ok: true, season: getCurrentSeason(now) });
     }
 
     if (!env.DB) {
       return jsonResponse({ ok: false, error: 'D1 database binding "DB" is not configured' }, 500);
     }
 
-    // GET /api/leaderboard
-    if (url.pathname === '/api/leaderboard' && request.method === 'GET') {
-      const { results } = await env.DB.prepare(
-        'SELECT telegram_id, name, username, level, coins FROM players ORDER BY level DESC, coins DESC LIMIT 20'
-      ).all();
-      return jsonResponse({ ok: true, players: results || [] });
+    // GET /api/leaderboards?type=xp|wealth|production|animals|design (5 separate rankings)
+    if ((url.pathname === '/api/leaderboard' || url.pathname === '/api/leaderboards') && request.method === 'GET') {
+      const type = url.searchParams.get('type') || 'xp';
+      let sql = 'SELECT telegram_id, name, username, level, xp, coins FROM players ORDER BY level DESC, xp DESC, coins DESC LIMIT 20';
+      if (type === 'wealth') {
+        sql = `SELECT p.telegram_id, p.name, p.username, p.level, p.coins, COALESCE(m.net_worth, p.coins) AS metric
+               FROM players p LEFT JOIN player_metrics m ON p.telegram_id = m.player_id
+               ORDER BY metric DESC, p.coins DESC LIMIT 20`;
+      } else if (type === 'production') {
+        sql = `SELECT p.telegram_id, p.name, p.username, p.level, p.coins, COALESCE(m.production_count, 0) AS metric
+               FROM players p LEFT JOIN player_metrics m ON p.telegram_id = m.player_id
+               ORDER BY metric DESC, p.level DESC LIMIT 20`;
+      } else if (type === 'animals') {
+        sql = `SELECT p.telegram_id, p.name, p.username, p.level, p.coins, COALESCE(m.animal_score, 0) AS metric
+               FROM players p LEFT JOIN player_metrics m ON p.telegram_id = m.player_id
+               ORDER BY metric DESC, p.level DESC LIMIT 20`;
+      } else if (type === 'design') {
+        sql = `SELECT p.telegram_id, p.name, p.username, p.level, p.coins, COALESCE(m.design_score, 0) AS metric
+               FROM players p LEFT JOIN player_metrics m ON p.telegram_id = m.player_id
+               ORDER BY metric DESC, p.level DESC LIMIT 20`;
+      }
+      const { results } = await env.DB.prepare(sql).all().catch(() => ({ results: [] }));
+      return jsonResponse({ ok: true, type, players: results || [] });
     }
 
     // Authenticated endpoints
@@ -401,7 +511,8 @@ export default {
 
     // GET /api/farm/state
     if (url.pathname === '/api/farm/state' && request.method === 'GET') {
-      await ensureNormalizedFarm(env.DB, verified, now);
+      const { player } = await ensureNormalizedFarm(env.DB, verified, now);
+      await ensureActiveOrders(env.DB, tgId, player.level, now);
       const state = await buildFarmStateResponse(env.DB, tgId, now);
       return jsonResponse({ ok: true, ...state });
     }
@@ -595,6 +706,7 @@ export default {
       }
 
       await env.DB.batch(statements);
+      await bumpCompetitionAndMetrics(env.DB, tgId, prog.level, prog.coins, totalYield, 0, now);
       const state = await buildFarmStateResponse(env.DB, tgId, now);
       return jsonResponse({ ok: true, totalYield, xpEarned: totalXp, leveledUp: prog.leveledUp, ...state });
     }
@@ -958,9 +1070,298 @@ export default {
         );
       }
       await env.DB.batch(statements);
-
+      await bumpCompetitionAndMetrics(env.DB, tgId, prog.level, prog.coins, 5, 1, now);
       const state = await buildFarmStateResponse(env.DB, tgId, now);
       return jsonResponse({ ok: true, leveledUp: prog.leveledUp, ...state });
+    }
+
+    // ==================== STAGE 3: TERRITORIES, BARN, ORDERS ====================
+    if (url.pathname === '/api/farm/expand-territory' && request.method === 'POST') {
+      const { player } = await ensureNormalizedFarm(env.DB, verified, now);
+      const zone = TERRITORIES_CONFIG.find((z) => z.id === body.zoneId);
+      if (!zone) return jsonResponse({ ok: false, error: 'Территория не найдена' }, 400);
+      if (player.level < zone.minLevel) return jsonResponse({ ok: false, error: `Нужен ${zone.minLevel} уровень` }, 400);
+      const exists = await env.DB.prepare('SELECT unlocked FROM farm_expansions WHERE player_id = ? AND zone_id = ?')
+        .bind(tgId, zone.id).first();
+      if (exists?.unlocked) return jsonResponse({ ok: false, error: 'Территория уже открыта' }, 400);
+      if (player.coins < zone.cost) return jsonResponse({ ok: false, error: 'Недостаточно монет' }, 400);
+
+      const newCoins = player.coins - zone.cost;
+      await env.DB.batch([
+        env.DB.prepare('UPDATE players SET coins = ?, updated_at = ? WHERE telegram_id = ?').bind(newCoins, now, tgId),
+        env.DB.prepare('INSERT INTO farm_expansions (player_id, zone_id, unlocked, purchased_at) VALUES (?, ?, 1, ?)')
+          .bind(tgId, zone.id, now),
+        env.DB.prepare(
+          `INSERT INTO transactions (player_id, action_type, currency, amount, balance_after, meta_json, request_id, created_at)
+           VALUES (?, 'expand_territory', 'coins', ?, ?, ?, ?, ?)`
+        ).bind(tgId, -zone.cost, newCoins, JSON.stringify({ zoneId: zone.id }), requestId, now),
+      ]);
+      const state = await buildFarmStateResponse(env.DB, tgId, now);
+      return jsonResponse({ ok: true, ...state });
+    }
+
+    if (url.pathname === '/api/barn/upgrade' && request.method === 'POST') {
+      const { player, farm } = await ensureNormalizedFarm(env.DB, verified, now);
+      const cost = getBarnUpgradeCost(farm.barn_capacity);
+      if (player.coins < cost) return jsonResponse({ ok: false, error: 'Недостаточно монет' }, 400);
+      const newCoins = player.coins - cost;
+      const newCap = farm.barn_capacity + 30;
+      await env.DB.batch([
+        env.DB.prepare('UPDATE players SET coins = ?, updated_at = ? WHERE telegram_id = ?').bind(newCoins, now, tgId),
+        env.DB.prepare('UPDATE farms SET barn_capacity = ?, updated_at = ? WHERE player_id = ?').bind(newCap, now, tgId),
+        env.DB.prepare(
+          `INSERT INTO transactions (player_id, action_type, currency, amount, balance_after, meta_json, request_id, created_at)
+           VALUES (?, 'upgrade_barn', 'coins', ?, ?, ?, ?, ?)`
+        ).bind(tgId, -cost, newCoins, JSON.stringify({ barnCapacity: newCap }), requestId, now),
+      ]);
+      const state = await buildFarmStateResponse(env.DB, tgId, now);
+      return jsonResponse({ ok: true, ...state });
+    }
+
+    if (url.pathname === '/api/orders/refresh' && request.method === 'POST') {
+      const { player } = await ensureNormalizedFarm(env.DB, verified, now);
+      await env.DB.prepare("UPDATE orders SET status = 'expired' WHERE player_id = ? AND status = 'active'").bind(tgId).run();
+      await ensureActiveOrders(env.DB, tgId, player.level, now);
+      const state = await buildFarmStateResponse(env.DB, tgId, now);
+      return jsonResponse({ ok: true, ...state });
+    }
+
+    if (url.pathname === '/api/orders/fulfill' && request.method === 'POST') {
+      const { player } = await ensureNormalizedFarm(env.DB, verified, now);
+      const orderId = Number(body.orderId);
+      const order = await env.DB.prepare("SELECT * FROM orders WHERE id = ? AND player_id = ? AND status = 'active'")
+        .bind(orderId, tgId).first();
+      if (!order) return jsonResponse({ ok: false, error: 'Заказ не найден' }, 404);
+
+      const reqs = JSON.parse(order.requirements_json || '{}');
+      const statements = [];
+      for (const [itemId, qty] of Object.entries(reqs)) {
+        const invRow = await env.DB.prepare(
+          `SELECT item_type, quantity FROM inventory WHERE player_id = ? AND item_id = ? AND item_type != 'seed' AND quantity >= ?`
+        ).bind(tgId, itemId, qty).first();
+        if (!invRow) return jsonResponse({ ok: false, error: `Не хватает: ${itemId}` }, 400);
+        statements.push(
+          env.DB.prepare(
+            `UPDATE inventory SET quantity = quantity - ? WHERE player_id = ? AND item_id = ? AND item_type = ?`
+          ).bind(qty, tgId, itemId, invRow.item_type)
+        );
+      }
+
+      const prog = applyXpAndLevel({ ...player, coins: player.coins + order.reward_coins }, order.reward_xp);
+      statements.push(
+        env.DB.prepare('UPDATE players SET level = ?, xp = ?, coins = ?, updated_at = ? WHERE telegram_id = ?')
+          .bind(prog.level, prog.xp, prog.coins, now, tgId),
+        env.DB.prepare("UPDATE orders SET status = 'completed' WHERE id = ? AND player_id = ?").bind(orderId, tgId),
+        env.DB.prepare(
+          `INSERT INTO transactions (player_id, action_type, currency, amount, balance_after, meta_json, request_id, created_at)
+           VALUES (?, 'order_fulfill', 'coins', ?, ?, ?, ?, ?)`
+        ).bind(tgId, order.reward_coins, prog.coins, JSON.stringify({ orderId, category: order.category }), requestId, now)
+      );
+      const totalGems = (order.reward_gems || 0) + prog.gemBonus;
+      if (totalGems > 0) {
+        statements.push(
+          env.DB.prepare('UPDATE farms SET gems = gems + ?, updated_at = ? WHERE player_id = ?').bind(totalGems, now, tgId)
+        );
+      }
+      await env.DB.batch(statements);
+      await ensureActiveOrders(env.DB, tgId, prog.level, now);
+      await bumpCompetitionAndMetrics(env.DB, tgId, prog.level, prog.coins, 10, 0, now);
+      const state = await buildFarmStateResponse(env.DB, tgId, now);
+      return jsonResponse({ ok: true, rewardCoins: order.reward_coins, rewardXp: order.reward_xp, leveledUp: prog.leveledUp, ...state });
+    }
+
+    // ==================== STAGE 4: SOCIAL SYSTEM ====================
+    if (url.pathname === '/api/friends/search' && request.method === 'GET') {
+      const q = `%${(url.searchParams.get('q') || '').trim()}%`;
+      const { results } = await env.DB.prepare(
+        `SELECT telegram_id, name, username, level FROM players
+         WHERE telegram_id != ? AND (name LIKE ? OR username LIKE ?)
+         ORDER BY level DESC LIMIT 15`
+      ).bind(tgId, q, q).all();
+      return jsonResponse({ ok: true, players: results || [] });
+    }
+
+    if (url.pathname === '/api/friends/list' && request.method === 'GET') {
+      const { results: friends } = await env.DB.prepare(
+        `SELECT f.friend_id, f.status, p.name, p.username, p.level, p.coins
+         FROM friends f JOIN players p ON f.friend_id = p.telegram_id
+         WHERE f.player_id = ? ORDER BY f.status ASC, p.level DESC`
+      ).bind(tgId).all();
+      const { results: incoming } = await env.DB.prepare(
+        `SELECT f.player_id AS friend_id, p.name, p.username, p.level
+         FROM friends f JOIN players p ON f.player_id = p.telegram_id
+         WHERE f.friend_id = ? AND f.status = 'pending'`
+      ).bind(tgId).all();
+      const { results: gifts } = await env.DB.prepare(
+        `SELECT g.id, g.sender_id, g.gift_type, g.amount, p.name AS sender_name
+         FROM gifts g JOIN players p ON g.sender_id = p.telegram_id
+         WHERE g.receiver_id = ? AND g.claimed = 0 ORDER BY g.id DESC LIMIT 20`
+      ).bind(tgId).all();
+      return jsonResponse({ ok: true, friends: friends || [], incoming: incoming || [], gifts: gifts || [] });
+    }
+
+    if (url.pathname === '/api/friends/request' && request.method === 'POST') {
+      const targetId = String(body.targetId || '');
+      if (!targetId || targetId === tgId) return jsonResponse({ ok: false, error: 'Некорректный ID' }, 400);
+      await env.DB.prepare(
+        `INSERT OR IGNORE INTO friends (player_id, friend_id, status, created_at) VALUES (?, ?, 'pending', ?)`
+      ).bind(tgId, targetId, now).run();
+      return jsonResponse({ ok: true });
+    }
+
+    if (url.pathname === '/api/friends/accept' && request.method === 'POST') {
+      const friendId = String(body.friendId || '');
+      await env.DB.batch([
+        env.DB.prepare("UPDATE friends SET status = 'accepted' WHERE player_id = ? AND friend_id = ?").bind(friendId, tgId),
+        env.DB.prepare(
+          `INSERT INTO friends (player_id, friend_id, status, created_at) VALUES (?, ?, 'accepted', ?)
+           ON CONFLICT(player_id, friend_id) DO UPDATE SET status = 'accepted'`
+        ).bind(tgId, friendId, now),
+      ]);
+      return jsonResponse({ ok: true });
+    }
+
+    if (url.pathname === '/api/friends/remove' && request.method === 'POST') {
+      const friendId = String(body.friendId || '');
+      await env.DB.batch([
+        env.DB.prepare('DELETE FROM friends WHERE player_id = ? AND friend_id = ?').bind(tgId, friendId),
+        env.DB.prepare('DELETE FROM friends WHERE player_id = ? AND friend_id = ?').bind(friendId, tgId),
+      ]);
+      return jsonResponse({ ok: true });
+    }
+
+    if (url.pathname.startsWith('/api/visits/') && request.method === 'GET') {
+      const hostId = url.pathname.replace('/api/visits/', '');
+      const host = await env.DB.prepare('SELECT telegram_id, name, username, level FROM players WHERE telegram_id = ?')
+        .bind(hostId).first();
+      if (!host) return jsonResponse({ ok: false, error: 'Ферма не найдена' }, 404);
+      const { results: plots } = await env.DB.prepare(
+        'SELECT plot_index, crop_id, ready_time, watered FROM farm_plots WHERE player_id = ? ORDER BY plot_index ASC'
+      ).bind(hostId).all();
+      const { results: animals } = await env.DB.prepare(
+        'SELECT animal_type FROM animals WHERE player_id = ?'
+      ).bind(hostId).all();
+      const { results: decor } = await env.DB.prepare(
+        'SELECT decor_id FROM farm_decorations WHERE player_id = ?'
+      ).bind(hostId).all();
+      const todayKey = new Date(now).toISOString().slice(0, 10);
+      const visited = await env.DB.prepare(
+        'SELECT 1 FROM neighbor_visits WHERE visitor_id = ? AND host_id = ? AND visit_date = ?'
+      ).bind(tgId, hostId, todayKey).first();
+      return jsonResponse({
+        ok: true,
+        host,
+        plots: (plots || []).map((p) => ({ ...p, status: !p.crop_id ? 'empty' : now >= p.ready_time ? 'ready' : 'growing' })),
+        animals: animals || [],
+        decor: decor || [],
+        alreadyHelpedToday: Boolean(visited),
+      });
+    }
+
+    if (url.pathname === '/api/visits/help' && request.method === 'POST') {
+      const { player } = await ensureNormalizedFarm(env.DB, verified, now);
+      const hostId = String(body.hostId || '');
+      if (!hostId || hostId === tgId) return jsonResponse({ ok: false, error: 'Нельзя помочь себе' }, 400);
+      const todayKey = new Date(now).toISOString().slice(0, 10);
+      const visited = await env.DB.prepare(
+        'SELECT 1 FROM neighbor_visits WHERE visitor_id = ? AND host_id = ? AND visit_date = ?'
+      ).bind(tgId, hostId, todayKey).first();
+      if (visited) return jsonResponse({ ok: false, error: 'Вы уже помогли этому игроку сегодня' }, 400);
+
+      const hostPlot = await env.DB.prepare(
+        'SELECT plot_index, ready_time FROM farm_plots WHERE player_id = ? AND crop_id IS NOT NULL AND watered = 0 AND ready_time > ? LIMIT 1'
+      ).bind(hostId, now).first();
+
+      const prog = applyXpAndLevel({ ...player, coins: player.coins + 15 }, 5);
+      const stmts = [
+        env.DB.prepare('INSERT INTO neighbor_visits (visitor_id, host_id, visit_date, action_type, created_at) VALUES (?, ?, ?, ?, ?)')
+          .bind(tgId, hostId, todayKey, 'water', now),
+        env.DB.prepare('UPDATE players SET level = ?, xp = ?, coins = ?, updated_at = ? WHERE telegram_id = ?')
+          .bind(prog.level, prog.xp, prog.coins, now, tgId),
+      ];
+      if (hostPlot) {
+        const newReady = now + Math.ceil((hostPlot.ready_time - now) * 0.5);
+        stmts.push(
+          env.DB.prepare('UPDATE farm_plots SET ready_time = ?, watered = 1 WHERE player_id = ? AND plot_index = ?')
+            .bind(newReady, hostId, hostPlot.plot_index)
+        );
+      }
+      await env.DB.batch(stmts);
+      const state = await buildFarmStateResponse(env.DB, tgId, now);
+      return jsonResponse({ ok: true, rewardCoins: 15, rewardXp: 5, ...state });
+    }
+
+    if (url.pathname === '/api/gifts/send' && request.method === 'POST') {
+      const receiverId = String(body.receiverId || '');
+      if (!receiverId || receiverId === tgId) return jsonResponse({ ok: false, error: 'Некорректный получатель' }, 400);
+      await env.DB.prepare(
+        `INSERT INTO gifts (sender_id, receiver_id, gift_type, amount, claimed, created_at) VALUES (?, ?, 'coins', 25, 0, ?)`
+      ).bind(tgId, receiverId, now).run();
+      return jsonResponse({ ok: true });
+    }
+
+    if (url.pathname === '/api/gifts/claim' && request.method === 'POST') {
+      const { player } = await ensureNormalizedFarm(env.DB, verified, now);
+      const giftId = Number(body.giftId);
+      const gift = await env.DB.prepare('SELECT * FROM gifts WHERE id = ? AND receiver_id = ? AND claimed = 0')
+        .bind(giftId, tgId).first();
+      if (!gift) return jsonResponse({ ok: false, error: 'Подарок не найден' }, 404);
+      const newCoins = player.coins + gift.amount;
+      await env.DB.batch([
+        env.DB.prepare('UPDATE gifts SET claimed = 1 WHERE id = ? AND receiver_id = ?').bind(giftId, tgId),
+        env.DB.prepare('UPDATE players SET coins = ?, updated_at = ? WHERE telegram_id = ?').bind(newCoins, now, tgId),
+      ]);
+      const state = await buildFarmStateResponse(env.DB, tgId, now);
+      return jsonResponse({ ok: true, amount: gift.amount, ...state });
+    }
+
+    // ==================== STAGE 5: WEEKLY COMPETITIONS ====================
+    if (url.pathname === '/api/competitions/current' && request.method === 'GET') {
+      const { player } = await ensureNormalizedFarm(env.DB, verified, now);
+      const weekKey = getCompetitionWeekKey(now);
+      const league = getLeagueForLevel(player.level);
+      const { results } = await env.DB.prepare(
+        `SELECT cs.player_id, cs.score, p.name, p.level
+         FROM competition_scores cs JOIN players p ON cs.player_id = p.telegram_id
+         WHERE cs.week_key = ? AND cs.league = ?
+         ORDER BY cs.score DESC LIMIT 15`
+      ).bind(weekKey, league.id).all();
+      return jsonResponse({ ok: true, weekKey, league, title: 'Еженедельный чемпионат фермеров', entries: results || [] });
+    }
+
+    // ==================== STAGE 6: DECORATIONS & PRESTIGE ====================
+    if (url.pathname === '/api/decor/buy' && request.method === 'POST') {
+      const { player, farm } = await ensureNormalizedFarm(env.DB, verified, now);
+      const cfg = DECORATIONS_CONFIG.find((d) => d.id === body.decorId);
+      if (!cfg) return jsonResponse({ ok: false, error: 'Декорация не найдена' }, 400);
+      if (player.coins < cfg.costCoins) return jsonResponse({ ok: false, error: 'Недостаточно монет' }, 400);
+      if (farm.gems < cfg.costGems) return jsonResponse({ ok: false, error: 'Недостаточно кристаллов (💎)' }, 400);
+
+      const newCoins = player.coins - cfg.costCoins;
+      const newGems = farm.gems - cfg.costGems;
+      await env.DB.batch([
+        env.DB.prepare('UPDATE players SET coins = ?, updated_at = ? WHERE telegram_id = ?').bind(newCoins, now, tgId),
+        env.DB.prepare('UPDATE farms SET gems = ?, updated_at = ? WHERE player_id = ?').bind(newGems, now, tgId),
+        env.DB.prepare('INSERT INTO farm_decorations (player_id, decor_id, x, y, created_at) VALUES (?, ?, 0, 0, ?)')
+          .bind(tgId, cfg.id, now),
+        env.DB.prepare(
+          `INSERT INTO player_metrics (player_id, net_worth, production_count, animal_score, design_score)
+           VALUES (?, ?, 0, 0, ?)
+           ON CONFLICT(player_id) DO UPDATE SET design_score = design_score + ?, net_worth = ?`
+        ).bind(tgId, newCoins, cfg.beauty, cfg.beauty, newCoins),
+      ]);
+      const state = await buildFarmStateResponse(env.DB, tgId, now);
+      return jsonResponse({ ok: true, ...state });
+    }
+
+    if (url.pathname === '/api/prestige/activate' && request.method === 'POST') {
+      const { player, farm } = await ensureNormalizedFarm(env.DB, verified, now);
+      if (player.level < 50) return jsonResponse({ ok: false, error: 'Престиж доступен с 50 уровня' }, 400);
+      const nextPrestige = (farm.prestige_level || 0) + 1;
+      await env.DB.prepare('UPDATE farms SET prestige_level = ?, updated_at = ? WHERE player_id = ?')
+        .bind(nextPrestige, now, tgId).run();
+      const state = await buildFarmStateResponse(env.DB, tgId, now);
+      return jsonResponse({ ok: true, prestigeLevel: nextPrestige, ...state });
     }
 
     // POST /api/sync (legacy compatibility for extended client features)

@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@700;800;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=20261129b" />
+  <link rel="stylesheet" href="styles.css?v=20261129c" />
 </head>
 <body>
   <div id="app" class="game-shell">
@@ -83,6 +83,7 @@
             <div class="title-text"><span>МОЯ ФЕРМА</span></div>
           </div>
           <div class="weather-pill" id="weather-pill">☀️ Ясно</div>
+          <div class="weather-pill season-pill" id="season-pill">🌸 Весна</div>
         </div>
 
         <div class="map-buildings-grid">
@@ -221,12 +222,22 @@
 
       <!-- 5. BARN & COLLECTIONS SCREEN -->
       <section class="screen-view" id="screen-barn" aria-label="Амбар и Коллекции">
-        <div class="wood-sign plot-sign" style="align-self:flex-start;">Амбар и Коллекции</div>
+        <div class="wood-sign plot-sign" style="align-self:flex-start;">Амбар, Земли и Декор</div>
         <div class="panel-scroll" id="barn-list"></div>
+      </section>
+
+      <!-- 6. SOCIAL & FRIENDS SCREEN -->
+      <section class="screen-view" id="screen-social" aria-label="Сообщество">
+        <div class="wood-sign plot-sign" style="align-self:flex-start;">Соседи и Друзья</div>
+        <div class="social-search-row">
+          <input id="friend-search-input" class="social-search-input" type="text" placeholder="Поиск фермера по имени..." />
+          <button id="friend-search-btn" class="pill-btn blue" type="button">Найти</button>
+        </div>
+        <div class="panel-scroll" id="social-list"></div>
       </section>
     </main>
 
-    <!-- Bottom 5-Tab Navigation Dock -->
+    <!-- Bottom 6-Tab Navigation Dock -->
     <nav class="bottom-nav" aria-label="Навигация">
       <button class="nav-tab is-active" data-tab="map" type="button">
         <span class="nav-ico">🏡</span>
@@ -252,6 +263,10 @@
         <span class="nav-txt">Амбар</span>
         <span class="pill-dot" id="nav-barn-dot" hidden></span>
       </button>
+      <button class="nav-tab" data-tab="social" type="button">
+        <span class="nav-ico">👥</span>
+        <span class="nav-txt">Соседи</span>
+      </button>
     </nav>
 
     <!-- Floating Particles & Toasts -->
@@ -270,6 +285,6 @@
     </div>
   </div>
 
-  <script type="module" src="js/main.js?v=20261129b"></script>
+  <script type="module" src="js/main.js?v=20261129c"></script>
 </body>
 </html>
