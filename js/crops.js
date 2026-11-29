@@ -1,0 +1,133 @@
+// Crop definitions and crisp SVG illustrations
+
+export const CROPS = {
+  carrot: {
+    id: 'carrot',
+    name: 'Морковь',
+    seedName: 'Семена моркови',
+    growSeconds: 25,
+    seedPrice: 15,
+    sellPrice: 35,
+    xp: 20,
+    unlockLevel: 1,
+    initialHarvest: 12,
+    initialSeeds: 3,
+  },
+  potato: {
+    id: 'potato',
+    name: 'Картофель',
+    seedName: 'Семена картофеля',
+    growSeconds: 45,
+    seedPrice: 25,
+    sellPrice: 60,
+    xp: 35,
+    unlockLevel: 1,
+    initialHarvest: 0,
+    initialSeeds: 1,
+  },
+  corn: {
+    id: 'corn',
+    name: 'Кукуруза',
+    seedName: 'Семена кукурузы',
+    growSeconds: 75,
+    seedPrice: 45,
+    sellPrice: 110,
+    xp: 55,
+    unlockLevel: 2,
+    initialHarvest: 0,
+    initialSeeds: 0,
+  },
+  tomato: {
+    id: 'tomato',
+    name: 'Помидор',
+    seedName: 'Семена томата',
+    growSeconds: 110,
+    seedPrice: 70,
+    sellPrice: 175,
+    xp: 85,
+    unlockLevel: 3,
+    initialHarvest: 0,
+    initialSeeds: 0,
+  },
+};
+
+export const CROP_ORDER = ['carrot', 'potato', 'corn', 'tomato'];
+
+export const PLOT_UNLOCK_COSTS = [
+  0,     // Plot 1 (free)
+  0,     // Plot 2 (free)
+  350,   // Plot 3
+  750,   // Plot 4
+];
+
+export function xpForLevel(level) {
+  return 100 + (level - 1) * 75;
+}
+
+export function getCropSvg(cropId, stage = 'mature') {
+  if (stage === 'seedling') {
+    return `
+      <svg viewBox="0 0 64 64" class="crop-svg" aria-hidden="true">
+        <ellipse cx="32" cy="54" rx="14" ry="4" fill="rgba(0,0,0,0.22)"/>
+        <path d="M32 52 C32 42, 32 34, 32 28" stroke="#4ca626" stroke-width="4.5" stroke-linecap="round" fill="none"/>
+        <path d="M32 36 C24 32, 18 26, 20 20 C26 20, 31 26, 32 34 Z" fill="#6fd438" stroke="#2f6e12" stroke-width="2"/>
+        <path d="M32 34 C40 30, 46 24, 44 18 C38 18, 33 24, 32 32 Z" fill="#88e84a" stroke="#2f6e12" stroke-width="2"/>
+      </svg>`;
+  }
+
+  switch (cropId) {
+    case 'carrot':
+      return `
+        <svg viewBox="0 0 64 64" class="crop-svg" aria-hidden="true">
+          <path d="M32 24 C27 12, 20 10, 22 18 C24 22, 28 24, 32 24 Z" fill="#52c428" stroke="#255d10" stroke-width="2"/>
+          <path d="M32 24 C32 10, 32 6, 36 12 C37 16, 35 22, 32 24 Z" fill="#6fe03a" stroke="#255d10" stroke-width="2"/>
+          <path d="M32 24 C38 12, 45 11, 43 19 C41 23, 36 24, 32 24 Z" fill="#46b21f" stroke="#255d10" stroke-width="2"/>
+          <path d="M22 26 C22 22, 42 22, 42 26 C41 37, 36 53, 32 57 C28 53, 23 37, 22 26 Z" fill="url(#carrotGrad)" stroke="#8c3605" stroke-width="2.2"/>
+          <path d="M26 32 H33 M28 39 H35 M29 46 H33" stroke="#b94b08" stroke-width="2" stroke-linecap="round"/>
+          <ellipse cx="28" cy="29" rx="2.5" ry="5" fill="rgba(255,255,255,0.28)" transform="rotate(-8 28 29)"/>
+          <defs>
+            <linearGradient id="carrotGrad" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#ff9924"/>
+              <stop offset="100%" stop-color="#e8580c"/>
+            </linearGradient>
+          </defs>
+        </svg>`;
+    case 'potato':
+      return `
+        <svg viewBox="0 0 64 64" class="crop-svg" aria-hidden="true">
+          <ellipse cx="26" cy="40" rx="15" ry="11" transform="rotate(-14 26 40)" fill="#d69c4e" stroke="#6d4716" stroke-width="2.2"/>
+          <ellipse cx="40" cy="36" rx="14" ry="11" transform="rotate(18 40 36)" fill="#e7b466" stroke="#6d4716" stroke-width="2.2"/>
+          <ellipse cx="36" cy="31" rx="4" ry="2.2" fill="rgba(255,255,255,0.32)"/>
+          <circle cx="22" cy="38" r="1.5" fill="#8b5b21"/>
+          <circle cx="29" cy="44" r="1.4" fill="#8b5b21"/>
+          <circle cx="44" cy="38" r="1.6" fill="#8b5b21"/>
+          <circle cx="38" cy="42" r="1.3" fill="#8b5b21"/>
+        </svg>`;
+    case 'corn':
+      return `
+        <svg viewBox="0 0 64 64" class="crop-svg" aria-hidden="true">
+          <path d="M25 14 C25 8, 39 8, 39 14 L41 44 C41 50, 23 50, 23 44 Z" fill="#ffd028" stroke="#9d6d04" stroke-width="2.2"/>
+          <path d="M26 20 H38 M25 26 H39 M25 32 H39 M26 38 H38" stroke="#d99606" stroke-width="1.6"/>
+          <path d="M30 14 V44 M34 14 V44" stroke="#d99606" stroke-width="1.5"/>
+          <path d="M23 48 C15 40, 14 26, 19 20 C23 26, 25 36, 28 48 Z" fill="#58c42a" stroke="#255d10" stroke-width="2"/>
+          <path d="M41 48 C49 40, 50 26, 45 20 C41 26, 39 36, 36 48 Z" fill="#49b01f" stroke="#255d10" stroke-width="2"/>
+          <path d="M22 48 C26 42, 38 42, 42 48 C38 54, 26 54, 22 48 Z" fill="#67d934" stroke="#255d10" stroke-width="2"/>
+        </svg>`;
+    case 'tomato':
+      return `
+        <svg viewBox="0 0 64 64" class="crop-svg" aria-hidden="true">
+          <circle cx="32" cy="36" r="18" fill="url(#tomatoGrad)" stroke="#7f130d" stroke-width="2.2"/>
+          <ellipse cx="25" cy="29" rx="4.5" ry="3" transform="rotate(-25 25 29)" fill="rgba(255,255,255,0.38)"/>
+          <path d="M32 20 C28 15, 22 17, 23 21 C26 22, 29 22, 32 21 C35 22, 38 22, 41 21 C42 17, 36 15, 32 20 Z" fill="#4ec325" stroke="#1e570c" stroke-width="1.8"/>
+          <path d="M32 21 C32 14, 34 11, 36 12" stroke="#2f7e14" stroke-width="2.5" stroke-linecap="round" fill="none"/>
+          <defs>
+            <radialGradient id="tomatoGrad" cx="35%" cy="30%" r="70%">
+              <stop offset="0%" stop-color="#ff5a47"/>
+              <stop offset="100%" stop-color="#cc1912"/>
+            </radialGradient>
+          </defs>
+        </svg>`;
+    default:
+      return '';
+  }
+}
