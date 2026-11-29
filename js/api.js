@@ -1,6 +1,6 @@
 // Frontend API client for Cloudflare Worker backend
 
-export const API_BASE_URL = 'https://spring-mode-df93.sevadaivanian.workers.dev';
+export const API_BASE_URL = 'https://small-block-af75.sevadaivanian.workers.dev';
 
 function getInitData() {
   return window.Telegram?.WebApp?.initData || '';
