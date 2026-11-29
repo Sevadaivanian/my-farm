@@ -1,4 +1,4 @@
-import { fetchLeaderboard, fetchReferralInfo } from './api.js';
+import { fetchLeaderboard, fetchReferralInfo } from './api.js?v=20261129b';
 import {
   ACHIEVEMENTS,
   ALL_SELLABLE_ORDER,
@@ -15,10 +15,10 @@ import {
   getItemName,
   getItemSellPrice,
   xpForLevel,
-} from './crops.js';
-import { FarmGame } from './game.js';
-import { sound } from './sound.js';
-import { telegram } from './telegram.js';
+} from './crops.js?v=20261129b';
+import { FarmGame } from './game.js?v=20261129b';
+import { sound } from './sound.js?v=20261129b';
+import { telegram } from './telegram.js?v=20261129b';
 
 const game = new FarmGame();
 

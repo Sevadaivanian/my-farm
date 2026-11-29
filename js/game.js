@@ -17,9 +17,9 @@ import {
   WATERING_CAN_PRICE,
   getItemSellPrice,
   xpForLevel,
-} from './crops.js';
-import { sound } from './sound.js';
-import { telegram } from './telegram.js';
+} from './crops.js?v=20261129b';
+import { sound } from './sound.js?v=20261129b';
+import { telegram } from './telegram.js?v=20261129b';
 
 const ORDER_CUSTOMERS = ['Бабушка Аня', 'Пекарь Макс', 'Шеф Оливия', 'Сосед Иван', 'Фермер Лео'];
 
@@ -148,6 +148,8 @@ export class FarmGame {
       this.state = {
         ...base,
         ...saved,
+        gems: saved.gems ?? base.gems,
+        barnCapacity: saved.barnCapacity ?? base.barnCapacity,
         inventory: { ...base.inventory, ...(saved.inventory || {}) },
         seeds: { ...base.seeds, ...(saved.seeds || {}) },
         streak: { ...base.streak, ...(saved.streak || {}) },
