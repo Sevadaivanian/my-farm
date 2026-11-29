@@ -12,7 +12,7 @@ import {
   apiVisitFarm,
   fetchLeaderboard,
   fetchReferralInfo,
-} from './api.js?v=20261129d';
+} from './api.js?v=20261129e';
 import {
   ACHIEVEMENTS,
   ALL_SELLABLE_ORDER,
@@ -37,10 +37,10 @@ import {
   getItemName,
   getItemSellPrice,
   xpForLevel,
-} from './crops.js?v=20261129d';
-import { FarmGame } from './game.js?v=20261129d';
-import { sound } from './sound.js?v=20261129d';
-import { telegram } from './telegram.js?v=20261129d';
+} from './crops.js?v=20261129e';
+import { FarmGame } from './game.js?v=20261129e';
+import { sound } from './sound.js?v=20261129e';
+import { telegram } from './telegram.js?v=20261129e';
 
 const game = new FarmGame();
 
@@ -80,6 +80,10 @@ const els = {
   friendSearchInput: document.getElementById('friend-search-input'),
   friendSearchBtn: document.getElementById('friend-search-btn'),
   soundBtn: document.getElementById('btn-sound'),
+  nextStepBar: document.getElementById('next-step-bar'),
+  nextStepIco: document.getElementById('next-step-ico'),
+  nextStepText: document.getElementById('next-step-text'),
+  nextStepCta: document.getElementById('next-step-cta'),
   seasonPill: document.getElementById('season-pill'),
   weatherPill: document.getElementById('weather-pill'),
   weatherPillFields: document.getElementById('weather-pill-fields'),
@@ -96,9 +100,10 @@ const els = {
   toastContainer: document.getElementById('toast-container'),
 };
 
-let activeTab = 'map';
+let activeTab = 'fields';
 let activeModalType = null;
 let pendingPlotIndex = null;
+let nextStepAction = null;
 
 function formatTime(ms) {
   const totalSec = Math.max(0, Math.ceil(ms / 1000));
@@ -246,6 +251,69 @@ function renderMapHub() {
   const ap = gp.activeProject;
   if (ap && els.empireCount) {
     els.empireCount.textContent = `${ap.completedCount}/${ap.totalTasks}`;
+  }
+
+  renderNextStepBar(now, readyPlots, animalReady, orderReady, gp);
+}
+
+function renderNextStepBar(now, readyPlots, animalReady, orderReady, gp) {
+  if (!els.nextStepBar) return;
+  const emptyIdx = game.getEmptyPlotIndex();
+  const unwateredIdx = game.state.plots.findIndex(
+    (p) => p.cropId && !p.watered && game.getPlotStatus(p, now).status === 'growing'
+  );
+  const ap = gp.activeProject;
+  const claimableTask = ap?.tasks?.find((t) => t.status === 'Completed');
+
+  if (readyPlots > 0) {
+    els.nextStepIco.textContent = '✨';
+    els.nextStepText.textContent = `Урожай созрел (${readyPlots} гряд.)! Соберите на склад`;
+    els.nextStepCta.textContent = 'Собрать';
+    nextStepAction = () => {
+      if (activeTab !== 'fields') switchTab('fields');
+      const res = game.harvestAll();
+      if (res.ok) showToast(`Собрано урожая!`);
+    };
+  } else if (emptyIdx !== -1) {
+    els.nextStepIco.textContent = '🌱';
+    els.nextStepText.textContent = `Грядка #${emptyIdx + 1} свободна — посадите семена`;
+    els.nextStepCta.textContent = 'Посадить';
+    nextStepAction = () => {
+      if (activeTab !== 'fields') switchTab('fields');
+      openPlantModal(emptyIdx);
+    };
+  } else if (unwateredIdx !== -1) {
+    els.nextStepIco.textContent = '💧';
+    els.nextStepText.textContent = `Полейте грядку #${unwateredIdx + 1} — созреет в 2 раза быстрее!`;
+    els.nextStepCta.textContent = 'Полить';
+    nextStepAction = () => {
+      if (activeTab !== 'fields') switchTab('fields');
+      const res = game.waterPlot(unwateredIdx);
+      if (res.ok) showToast('Грядка полита! Рост ×2');
+    };
+  } else if (animalReady) {
+    els.nextStepIco.textContent = '🥚';
+    els.nextStepText.textContent = 'Животные дали продукцию! Заберите на Скотном дворе';
+    els.nextStepCta.textContent = 'В Скот →';
+    nextStepAction = () => switchTab('animals');
+  } else if (orderReady) {
+    els.nextStepIco.textContent = '📋';
+    els.nextStepText.textContent = 'Заказ или товар в пекарне готов! Заберите награду';
+    els.nextStepCta.textContent = 'В Пекарню →';
+    nextStepAction = () => switchTab('bakery');
+  } else if (claimableTask || ap?.status === 'Completed') {
+    els.nextStepIco.textContent = '👑';
+    els.nextStepText.textContent = 'Этап развития выполнен! Заберите награду';
+    els.nextStepCta.textContent = 'Забрать';
+    nextStepAction = () => openEmpireModal('projects');
+  } else {
+    const nextTask = ap?.tasks?.find((t) => t.progress < t.target);
+    els.nextStepIco.textContent = '🎯';
+    els.nextStepText.textContent = nextTask
+      ? `Цель: ${nextTask.title} (${nextTask.progress}/${nextTask.target})`
+      : 'Покормите животных или откройте новые грядки!';
+    els.nextStepCta.textContent = 'Этапы';
+    nextStepAction = () => openEmpireModal('projects');
   }
 }
 
@@ -929,6 +997,40 @@ function openInviteModal() {
 
 function openCatModal() {
   openModal('cat', '🐱 Котик-помощник');
+}
+
+function openHelpModal() {
+  openModal('help', '❓ Как играть в «Моя Ферма»');
+  els.modalBody.innerHTML = `
+    <div class="modal-item-row">
+      <div class="modal-item-icon"><span class="emoji-item-icon">🌱</span></div>
+      <div class="modal-item-info">
+        <div class="modal-item-title">1. Сажайте и поливайте (вкладка «Ферма»)</div>
+        <div class="modal-item-sub">Нажмите на свободную грядку, выберите культуру и полейте её 💧, чтобы она выросла в 2 раза быстрее.</div>
+      </div>
+    </div>
+    <div class="modal-item-row">
+      <div class="modal-item-icon"><span class="emoji-item-icon">🐄</span></div>
+      <div class="modal-item-info">
+        <div class="modal-item-title">2. Кормите животных (вкладка «Скот»)</div>
+        <div class="modal-item-sub">Куры едят морковь и дают яйца 🥚, коровы едят пшеницу и дают молоко 🥛, овцы — шерсть 🧶, свиньи — бекон 🥓.</div>
+      </div>
+    </div>
+    <div class="modal-item-row">
+      <div class="modal-item-icon"><span class="emoji-item-icon">🏭</span></div>
+      <div class="modal-item-info">
+        <div class="modal-item-title">3. Готовьте и сдавайте заказы («Пекарня»)</div>
+        <div class="modal-item-sub">Перерабатывайте урожай в муку, хлеб, сыр и сок — заказы соседей приносят больше всего монет и опыта!</div>
+      </div>
+    </div>
+    <div class="modal-item-row">
+      <div class="modal-item-icon"><span class="emoji-item-icon">👑</span></div>
+      <div class="modal-item-info">
+        <div class="modal-item-title">4. Следуйте подсказке сверху</div>
+        <div class="modal-item-sub">Зелёная строка под шапкой всегда показывает лучший следующий шаг — просто нажмите на неё!</div>
+      </div>
+    </div>
+  `;
 }
 
 function openEmpireModal(tab = 'projects') {
@@ -1865,7 +1967,13 @@ document.getElementById('btn-plant').addEventListener('click', () => openPlantMo
 document.getElementById('btn-shop').addEventListener('click', openShopModal);
 document.getElementById('btn-sell').addEventListener('click', openSellModal);
 document.getElementById('btn-quests').addEventListener('click', openQuestsModal);
+document.getElementById('btn-help').addEventListener('click', openHelpModal);
 document.getElementById('btn-leaderboard').addEventListener('click', () => openLeaderboardModal('xp'));
+if (els.nextStepBar) {
+  els.nextStepBar.addEventListener('click', () => {
+    if (nextStepAction) nextStepAction();
+  });
+}
 if (els.friendSearchBtn) {
   els.friendSearchBtn.addEventListener('click', () => loadAndRenderSocial(els.friendSearchInput?.value || ''));
 }

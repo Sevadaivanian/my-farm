@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@700;800;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=20261129d" />
+  <link rel="stylesheet" href="styles.css?v=20261129e" />
 </head>
 <body>
   <div id="app" class="game-shell">
@@ -53,9 +53,17 @@
         <button class="coins-plus-btn" id="bonus-btn" type="button" aria-label="Бонус">+</button>
       </div>
 
+      <button class="hud-icon-btn" id="btn-help" type="button" aria-label="Как играть">❓</button>
       <button class="hud-icon-btn" id="btn-leaderboard" type="button" aria-label="Топ фермеров">🏆</button>
       <button class="hud-icon-btn" id="btn-sound" type="button" aria-label="Звук">🔊</button>
     </header>
+
+    <!-- Dynamic Next-Step Action Guide (Always tells player what to do next) -->
+    <button id="next-step-bar" class="next-step-bar" type="button">
+      <span class="next-step-ico" id="next-step-ico">🌱</span>
+      <span class="next-step-text" id="next-step-text">Загрузка подсказки...</span>
+      <span class="next-step-cta" id="next-step-cta">Перейти →</span>
+    </button>
 
     <!-- Onboarding Tip Banner -->
     <div id="onboarding-banner" class="onboarding-banner" hidden>
@@ -70,7 +78,7 @@
     <!-- Switchable Screens Stage -->
     <main class="screens-stage">
       <!-- 1. FARM MAP HUB -->
-      <section class="screen-view is-active" id="screen-map" aria-label="Карта фермы">
+      <section class="screen-view" id="screen-map" aria-label="Обзор фермы">
         <div class="map-top-bar">
           <div class="wood-sign title-sign">
             <span class="title-sprout" aria-hidden="true">
@@ -144,8 +152,8 @@
         </div>
       </section>
 
-      <!-- 2. FIELDS SCREEN -->
-      <section class="screen-view" id="screen-fields" aria-label="Грядки">
+      <!-- 2. FIELDS SCREEN (DEFAULT HOME) -->
+      <section class="screen-view is-active" id="screen-fields" aria-label="Грядки">
         <div class="plot-header-row">
           <div class="wood-sign plot-sign">Твой участок</div>
           <div class="weather-pill" id="weather-pill-fields">☀️ Ясно</div>
@@ -243,14 +251,14 @@
 
     <!-- Bottom 6-Tab Navigation Dock -->
     <nav class="bottom-nav" aria-label="Навигация">
-      <button class="nav-tab is-active" data-tab="map" type="button">
-        <span class="nav-ico">🏡</span>
-        <span class="nav-txt">Карта</span>
-      </button>
-      <button class="nav-tab" data-tab="fields" type="button">
+      <button class="nav-tab is-active" data-tab="fields" type="button">
         <span class="nav-ico">🌱</span>
-        <span class="nav-txt">Грядки</span>
+        <span class="nav-txt">Ферма</span>
         <span class="pill-dot" id="nav-fields-dot" hidden></span>
+      </button>
+      <button class="nav-tab" data-tab="map" type="button">
+        <span class="nav-ico">🗺️</span>
+        <span class="nav-txt">Обзор</span>
       </button>
       <button class="nav-tab" data-tab="animals" type="button">
         <span class="nav-ico">🐄</span>
@@ -289,6 +297,6 @@
     </div>
   </div>
 
-  <script type="module" src="js/main.js?v=20261129d"></script>
+  <script type="module" src="js/main.js?v=20261129e"></script>
 </body>
 </html>
