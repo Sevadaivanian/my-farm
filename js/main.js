@@ -75,6 +75,12 @@ const els = {
   bakeryList: document.getElementById('bakery-list'),
   barnList: document.getElementById('barn-list'),
   socialList: document.getElementById('social-list'),
+  empireProjectCard: document.getElementById('empire-project-card'),
+  empireIcon: document.getElementById('empire-icon'),
+  empireTitle: document.getElementById('empire-title'),
+  empireCount: document.getElementById('empire-count'),
+  empireBarFill: document.getElementById('empire-bar-fill'),
+  empireSub: document.getElementById('empire-sub'),
   friendSearchInput: document.getElementById('friend-search-input'),
   friendSearchBtn: document.getElementById('friend-search-btn'),
   soundBtn: document.getElementById('btn-sound'),
@@ -239,6 +245,23 @@ function renderMapHub() {
   els.collectionsDot.hidden = !colReady;
   els.navBarnDot.hidden = !colReady;
   els.mapBarnStatus.textContent = `${game.getBarnUsed()} / ${game.state.barnCapacity || 60}`;
+
+  const gp = game.getGrandProjectsState();
+  const ap = gp.activeProject;
+  if (ap && els.empireProjectCard) {
+    els.empireIcon.textContent = ap.icon;
+    els.empireTitle.textContent = `Проект ${ap.order}/5: ${ap.title}`;
+    els.empireCount.textContent = `${ap.completedCount}/${ap.totalTasks}`;
+    const pct = ap.totalTasks > 0 ? Math.round((ap.completedCount / ap.totalTasks) * 100) : 0;
+    els.empireBarFill.style.width = `${pct}%`;
+    const nextTask = ap.tasks.find((t) => t.progress < t.target);
+    els.empireSub.textContent =
+      ap.status === 'Completed'
+        ? `🎉 Проект выполнен! Нажмите, чтобы забрать ${ap.reward.coins} 🪙`
+        : nextTask
+          ? `Цель: ${nextTask.title} (${nextTask.progress}/${nextTask.target}) · Далее: ${ap.nextGoalHint}`
+          : `Следующая цель: ${ap.nextGoalHint}`;
+  }
 }
 
 function renderPlots() {
@@ -921,6 +944,133 @@ function openInviteModal() {
 
 function openCatModal() {
   openModal('cat', '🐱 Котик-помощник');
+}
+
+function openEmpireModal(tab = 'projects') {
+  openModal('empire', '👑 Моя Фермерская Империя');
+  renderEmpireModalBody(tab);
+}
+
+function renderEmpireModalBody(tab = 'projects') {
+  els.modalBody.innerHTML = '';
+
+  const tabsRow = document.createElement('div');
+  tabsRow.className = 'tab-chips-row';
+  [
+    { id: 'projects', label: '👑 Великие проекты' },
+    { id: 'global', label: '🌍 Общий мир' },
+  ].forEach((t) => {
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.className = `tab-chip ${t.id === tab ? 'is-active' : ''}`;
+    chip.textContent = t.label;
+    chip.addEventListener('click', () => renderEmpireModalBody(t.id));
+    tabsRow.appendChild(chip);
+  });
+  els.modalBody.appendChild(tabsRow);
+
+  if (tab === 'global') {
+    const gProj = game.getGlobalProjectState();
+    const pct = Math.min(100, Math.round((gProj.currentAmount / gProj.targetAmount) * 100));
+    const gRow = document.createElement('div');
+    gRow.className = 'modal-item-row';
+    gRow.innerHTML = `
+      <div class="modal-item-icon"><span class="emoji-item-icon">🌍</span></div>
+      <div class="modal-item-info">
+        <div class="modal-item-title">${gProj.title}</div>
+        <div class="modal-item-sub">${gProj.description}</div>
+        <div class="modal-item-sub">Общий прогресс: <b>${gProj.currentAmount} / ${gProj.targetAmount} (${pct}%)</b></div>
+        <div class="modal-item-sub">Ваш вклад: <b>${gProj.myContribution}</b> · Награда: ${gProj.rewardText}</div>
+      </div>
+    `;
+    els.modalBody.appendChild(gRow);
+
+    for (const itemId of ALL_SELLABLE_ORDER) {
+      const owned = game.state.inventory[itemId] || 0;
+      if (owned <= 0) continue;
+      const sendQty = Math.min(owned, 5);
+      const row = document.createElement('div');
+      row.className = 'modal-item-row';
+      row.innerHTML = `
+        <div class="modal-item-icon">${getItemIconHtml(itemId)}</div>
+        <div class="modal-item-info">
+          <div class="modal-item-title">${getItemName(itemId)} (×${owned})</div>
+          <div class="modal-item-sub">Внести ×${sendQty} → +20% монет и +${sendQty * 2} XP</div>
+        </div>
+        <div class="modal-actions"></div>
+      `;
+      const btn = document.createElement('button');
+      btn.className = 'pill-btn green';
+      btn.textContent = `Внести ×${sendQty}`;
+      btn.addEventListener('click', () => {
+        const res = game.contributeGlobalProject(itemId, sendQty);
+        if (res.ok) {
+          showToast(`Вклад в мир +${sendQty}! +${res.coinReward} 🪙 +${res.xpReward} XP`);
+          renderEmpireModalBody('global');
+        } else showToast(res.reason);
+      });
+      row.querySelector('.modal-actions').appendChild(btn);
+      els.modalBody.appendChild(row);
+    }
+    return;
+  }
+
+  const gp = game.getGrandProjectsState();
+  const ap = gp.activeProject;
+  const hdr = document.createElement('div');
+  hdr.className = 'modal-item-row';
+  hdr.innerHTML = `
+    <div class="modal-item-icon"><span class="emoji-item-icon">${ap.icon}</span></div>
+    <div class="modal-item-info">
+      <div class="modal-item-title">Проект ${ap.order}/5: ${ap.title}</div>
+      <div class="modal-item-sub">${ap.description}</div>
+      <div class="modal-item-sub">Награда: <b>+${ap.reward.coins} 🪙 · +${ap.reward.gems} 💎 · Звание «${ap.reward.title}»</b></div>
+    </div>
+  `;
+  els.modalBody.appendChild(hdr);
+
+  for (const t of ap.tasks) {
+    const row = document.createElement('div');
+    row.className = 'modal-item-row';
+    row.innerHTML = `
+      <div class="modal-item-info">
+        <div class="modal-item-title">${t.title} (${t.progress}/${t.target})</div>
+        <div class="modal-item-sub">Награда за этап: +${t.rewardCoins} 🪙 · Статус: ${t.status === 'Reward Claimed' ? 'Получено ✓' : t.status === 'Completed' ? 'Готово!' : 'В процессе'}</div>
+      </div>
+      <div class="modal-actions"></div>
+    `;
+    const btn = document.createElement('button');
+    btn.className = t.status === 'Completed' ? 'pill-btn green' : 'pill-btn orange';
+    btn.disabled = t.status !== 'Completed';
+    btn.textContent = t.status === 'Reward Claimed' ? '✓' : t.status === 'Completed' ? `Забрать +${t.rewardCoins}🪙` : `${t.progress}/${t.target}`;
+    btn.addEventListener('click', () => {
+      const res = game.claimProjectTask(ap.id, t.id);
+      if (res.ok) {
+        showToast(`Этап выполнен! +${res.rewardCoins} 🪙`);
+        renderEmpireModalBody('projects');
+      }
+    });
+    row.querySelector('.modal-actions').appendChild(btn);
+    els.modalBody.appendChild(row);
+  }
+
+  const finishBtn = document.createElement('button');
+  finishBtn.className = ap.status === 'Completed' ? 'pill-btn green modal-footer-btn' : 'pill-btn orange modal-footer-btn';
+  finishBtn.disabled = ap.status !== 'Completed';
+  finishBtn.textContent =
+    ap.status === 'Reward Claimed'
+      ? 'Все 5 Великих проектов завершены! 👑'
+      : ap.status === 'Completed'
+        ? `🎉 Завершить проект (+${ap.reward.coins} 🪙 +${ap.reward.gems} 💎)`
+        : `Выполнено заданий: ${ap.completedCount} из ${ap.totalTasks}`;
+  finishBtn.addEventListener('click', () => {
+    const res = game.claimGrandProject(ap.id);
+    if (res.ok) {
+      showToast(`🏆 Проект завершён! +${res.reward.coins} 🪙 +${res.reward.gems} 💎!`);
+      renderEmpireModalBody('projects');
+    }
+  });
+  els.modalBody.appendChild(finishBtn);
 }
 
 async function loadAndRenderSocial(query = '') {
@@ -1752,6 +1902,9 @@ document.getElementById('btn-sound').addEventListener('click', () => {
 document.getElementById('bonus-btn').addEventListener('click', openBonusModal);
 document.getElementById('level-panel').addEventListener('click', openBonusModal);
 document.getElementById('hotspot-cat').addEventListener('click', openCatModal);
+if (els.empireProjectCard) {
+  els.empireProjectCard.addEventListener('click', () => openEmpireModal('projects'));
+}
 
 document.getElementById('btn-harvest').addEventListener('click', (e) => {
   const res = game.harvestAll();

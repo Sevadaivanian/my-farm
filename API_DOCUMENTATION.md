@@ -42,3 +42,12 @@
 - `GET /api/visits/:hostId`, `POST /api/visits/help`, `POST /api/gifts/send`, `POST /api/gifts/claim`
 - `GET /api/leaderboards?type=xp|wealth|production|animals|design`, `GET /api/competitions/current`
 - `GET /api/season`, `POST /api/decor/buy`, `POST /api/prestige/activate`
+
+
+---
+
+## Великие Проекты, Общий Мир и Безопасность
+- `POST /api/projects/claim-task` — `{ projectId, taskId, requestId }` — однократная выдача награды за выполненное задание проекта.
+- `POST /api/projects/claim-project` — `{ projectId, requestId }` — завершение Великого Проекта, выдача монет, кристаллов, декора, звания и открытие следующего проекта.
+- `POST /api/global/contribute` — `{ itemId, amount, requestId }` — вклад ресурсов со склада в общий мировой проект (`+1.2×` монет и `+2 XP` за единицу).
+- `POST /api/sync` (усилен) — больше не принимает от клиента `coins`, `xp`, `level`, `inventory`, `plots`; сохраняет только безопасные настройки интерфейса (`soundEnabled`, `onboardingStep`).

@@ -210,3 +210,12 @@ export async function apiGetCompetition() {
 // Stage 6: Decorations & Prestige
 export const apiBuyDecor = (decorId) => apiPost('/api/decor/buy', { decorId });
 export const apiActivatePrestige = () => apiPost('/api/prestige/activate', {});
+
+
+// Grand Projects & Global World Project
+export const apiClaimProjectTask = (projectId, taskId) =>
+  apiPost('/api/projects/claim-task', { projectId, taskId });
+export const apiClaimGrandProject = (projectId) =>
+  apiPost('/api/projects/claim-project', { projectId });
+export const apiContributeGlobal = (itemId, amount) =>
+  apiPost('/api/global/contribute', { itemId, amount });

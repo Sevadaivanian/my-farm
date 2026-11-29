@@ -27,3 +27,9 @@ npx wrangler deploy
 - [DATABASE_SCHEMA.md](DATABASE_SCHEMA.md)
 - [API_DOCUMENTATION.md](API_DOCUMENTATION.md)
 - [GAME_DESIGN_DOCUMENT.md](GAME_DESIGN_DOCUMENT.md)
+
+## Автоматические тесты
+```bash
+node tests/empire.test.mjs
+```
+Проверяет экономику, все 73 DOM ID, защиту `/api/projects/claim-task` и `/api/global/contribute`, а также полный цикл Великих Проектов и Общего Мира.

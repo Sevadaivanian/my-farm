@@ -1587,3 +1587,93 @@ body {
   background: linear-gradient(180deg, #ffe44d 0%, #e69d0e 100%);
   color: #2b1503;
 }
+
+
+/* Grand Project Banner ("МОЯ ФЕРМЕРСКАЯ ИМПЕРИЯ") */
+.empire-banner {
+  width: 100%;
+  text-align: left;
+  padding: 7px 10px;
+  border-radius: 14px;
+  border: 2.5px solid #4d2407;
+  background: linear-gradient(180deg, rgba(35, 22, 9, 0.9) 0%, rgba(20, 12, 4, 0.94) 100%);
+  color: #fff6df;
+  font-family: var(--font-main);
+  cursor: pointer;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.4);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.empire-banner:active {
+  transform: scale(0.99);
+}
+
+.empire-banner-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.empire-icon {
+  font-size: 22px;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.empire-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.empire-kicker {
+  font-size: 9.5px;
+  font-weight: 900;
+  color: #ffd36b;
+  letter-spacing: 0.4px;
+}
+
+.empire-title {
+  font-size: 13px;
+  font-weight: 900;
+  color: #ffffff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.empire-count {
+  font-size: 12px;
+  font-weight: 900;
+  color: #9ef052;
+  background: rgba(158, 240, 82, 0.16);
+  border: 1px solid rgba(158, 240, 82, 0.45);
+  border-radius: 999px;
+  padding: 2px 8px;
+  flex-shrink: 0;
+}
+
+.empire-bar-wrap {
+  width: 100%;
+  height: 6px;
+  background: rgba(255, 255, 255, 0.15);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.empire-bar-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #ffd42a 0%, #6fe335 100%);
+  border-radius: 999px;
+  transition: width 0.35s ease;
+}
+
+.empire-sub {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #e6cfa3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

@@ -43,3 +43,12 @@
 16. **`competition_scores`** — очки 7-дневных соревнований по 3 лигам.
 17. **`player_metrics`** — метрики для 5 рейтингов (`net_worth`, `production_count`, `animal_score`, `design_score`).
 18. **`farm_decorations`** — декорации и оценка оформления.
+
+
+## Таблицы Великих Проектов и Общего Мира (`0007_grand_projects_global.sql`)
+19. **`player_statistics`** — серверные счётчики реальных игровых действий (`crops_planted`, `crops_collected`, `vegetables_collected`, `strawberry_collected`, `eggs_collected`, `milk_collected`, `wool_collected`, `bacon_collected`, `flour_produced`, `bread_produced`, `items_produced`, `orders_completed`, `coins_earned`, `players_helped` и др.).
+20. **`player_projects`** — статус выполнения Великих Проектов игрока.
+21. **`player_task_progress`** — защита от повторного получения наград за задания проектов.
+22. **`global_projects`** — общие мировые цели.
+23. **`global_project_contributions`** — журнал вкладов игроков в общий мир.
+24. **`player_titles`** — полученные звания игрока.

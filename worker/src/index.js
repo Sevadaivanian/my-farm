@@ -6,6 +6,8 @@ import {
   CROPS_CONFIG,
   CROP_ORDER,
   DECORATIONS_CONFIG,
+  GLOBAL_WORLD_PROJECT,
+  GRAND_PROJECTS_CONFIG,
   INITIAL_ECONOMY,
   LEVEL_XP_TABLE,
   ORDER_CATEGORIES,
@@ -245,6 +247,19 @@ async function ensureNormalizedFarm(db, verified, now) {
     ).bind(tgId, tgId).run().catch(() => {});
   }
 
+  await db.prepare(`INSERT OR IGNORE INTO player_statistics (player_id) VALUES (?)`).bind(tgId).run().catch(() => {});
+  await db.prepare(
+    `INSERT OR IGNORE INTO global_projects (id, title, description, target_amount, current_amount, reward_text, status, created_at)
+     VALUES (?, ?, ?, ?, 0, ?, 'active', ?)`
+  ).bind(
+    GLOBAL_WORLD_PROJECT.id,
+    GLOBAL_WORLD_PROJECT.title,
+    GLOBAL_WORLD_PROJECT.description,
+    GLOBAL_WORLD_PROJECT.targetAmount,
+    GLOBAL_WORLD_PROJECT.rewardText,
+    now
+  ).run().catch(() => {});
+
   return { player, farm };
 }
 
@@ -320,6 +335,14 @@ async function buildFarmStateResponse(db, tgId, now) {
     status: now >= j.ready_time ? 'ready' : 'producing',
   }));
 
+  const expansions = (await db.prepare('SELECT zone_id, purchased_at FROM farm_expansions WHERE player_id = ?').bind(tgId).all().catch(() => ({ results: [] }))).results || [];
+  const orders = (await db.prepare("SELECT id, category, customer_name, requirements_json, reward_coins, reward_xp, reward_gems, expires_at FROM orders WHERE player_id = ? AND status = 'active' ORDER BY id ASC").bind(tgId).all().catch(() => ({ results: [] }))).results || [];
+  const decorations = (await db.prepare('SELECT id, decor_id, x, y FROM farm_decorations WHERE player_id = ? ORDER BY id ASC').bind(tgId).all().catch(() => ({ results: [] }))).results || [];
+  const metrics = (await db.prepare('SELECT net_worth, production_count, animal_score, design_score FROM player_metrics WHERE player_id = ?').bind(tgId).first().catch(() => null)) || { net_worth: player.coins, production_count: 0, animal_score: animals.length * 10, design_score: 0 };
+  const stats = (await db.prepare('SELECT * FROM player_statistics WHERE player_id = ?').bind(tgId).first().catch(() => null)) || {};
+  const grandProjects = await buildGrandProjectsState(db, tgId, { player, plots, animals, buildings: buildingRows || [], expansions, stats });
+  const globalProject = await getGlobalProjectState(db, tgId);
+
   return {
     serverTime: now,
     season: getCurrentSeason(now),
@@ -341,10 +364,135 @@ async function buildFarmStateResponse(db, tgId, now) {
     animals,
     buildings: buildingRows || [],
     productionQueue,
-    expansions: (await db.prepare('SELECT zone_id, purchased_at FROM farm_expansions WHERE player_id = ?').bind(tgId).all().catch(() => ({ results: [] }))).results || [],
-    orders: (await db.prepare("SELECT id, category, customer_name, requirements_json, reward_coins, reward_xp, reward_gems, expires_at FROM orders WHERE player_id = ? AND status = 'active' ORDER BY id ASC").bind(tgId).all().catch(() => ({ results: [] }))).results || [],
-    decorations: (await db.prepare('SELECT id, decor_id, x, y FROM farm_decorations WHERE player_id = ? ORDER BY id ASC').bind(tgId).all().catch(() => ({ results: [] }))).results || [],
-    metrics: (await db.prepare('SELECT net_worth, production_count, animal_score, design_score FROM player_metrics WHERE player_id = ?').bind(tgId).first().catch(() => null)) || { net_worth: player.coins, production_count: 0, animal_score: animals.length * 10, design_score: 0 },
+    expansions,
+    orders,
+    decorations,
+    metrics,
+    stats,
+    grandProjects,
+    globalProject,
+  };
+}
+
+async function incrementStats(db, tgId, deltas) {
+  const allowed = [
+    'crops_planted', 'crops_collected', 'vegetables_collected', 'strawberry_collected',
+    'animals_fed', 'eggs_collected', 'milk_collected', 'wool_collected', 'bacon_collected',
+    'flour_produced', 'bread_produced', 'items_produced', 'orders_completed',
+    'coins_earned', 'farms_visited', 'players_helped',
+  ];
+  const sets = [];
+  const vals = [];
+  for (const [k, v] of Object.entries(deltas)) {
+    if (allowed.includes(k) && Number(v) > 0) {
+      sets.push(`${k} = ${k} + ?`);
+      vals.push(Number(v));
+    }
+  }
+  if (sets.length === 0) return;
+  await db.prepare(`UPDATE player_statistics SET ${sets.join(', ')} WHERE player_id = ?`)
+    .bind(...vals, tgId).run().catch(() => {});
+}
+
+function evaluateTaskProgress(task, ctx) {
+  const s = ctx.stats || {};
+  switch (task.type) {
+    case 'OWN_PLOTS':
+      return ctx.plots.filter((p) => p.unlocked).length;
+    case 'COLLECT_CROP':
+      if (task.filter === 'vegetables') return Number(s.vegetables_collected || 0);
+      if (task.filter === 'strawberry') return Number(s.strawberry_collected || 0);
+      return Number(s.crops_collected || 0);
+    case 'PLANT_CROP':
+      return Number(s.crops_planted || 0);
+    case 'OWN_ANIMAL':
+      if (task.filter) return ctx.animals.filter((a) => a.animalType === task.filter).length;
+      return ctx.animals.length;
+    case 'FEED_ANIMAL':
+      return Number(s.animals_fed || 0);
+    case 'COLLECT_ANIMAL_PRODUCT':
+      if (task.filter === 'egg') return Number(s.eggs_collected || 0);
+      if (task.filter === 'milk') return Number(s.milk_collected || 0);
+      if (task.filter === 'wool') return Number(s.wool_collected || 0);
+      return Number(s.eggs_collected || 0) + Number(s.milk_collected || 0) + Number(s.wool_collected || 0) + Number(s.bacon_collected || 0);
+    case 'BUILD_STRUCTURE':
+      if (task.filter) return ctx.buildings.some((b) => b.building_id === task.filter && b.unlocked) ? 1 : 0;
+      return ctx.buildings.filter((b) => b.unlocked).length;
+    case 'PRODUCE_ITEM':
+      if (task.filter === 'flour') return Number(s.flour_produced || 0);
+      if (task.filter === 'bread') return Number(s.bread_produced || 0);
+      return Number(s.items_produced || 0);
+    case 'COMPLETE_ORDER':
+      return Number(s.orders_completed || 0);
+    case 'EARN_COINS':
+      return Number(s.coins_earned || 0);
+    case 'EXPAND_LAND':
+      return ctx.expansions.length;
+    case 'VISIT_FARM':
+      return Number(s.farms_visited || 0);
+    case 'HELP_PLAYER':
+      return Number(s.players_helped || 0);
+    case 'REACH_LEVEL':
+      return Number(ctx.player.level || 1);
+    default:
+      return 0;
+  }
+}
+
+async function buildGrandProjectsState(db, tgId, ctx) {
+  const { results: projRows } = await db.prepare('SELECT project_id, status FROM player_projects WHERE player_id = ?')
+    .bind(tgId).all().catch(() => ({ results: [] }));
+  const { results: taskRows } = await db.prepare('SELECT project_id, task_id, reward_claimed FROM player_task_progress WHERE player_id = ?')
+    .bind(tgId).all().catch(() => ({ results: [] }));
+
+  const projMap = Object.fromEntries((projRows || []).map((r) => [r.project_id, r.status]));
+  const taskClaimedSet = new Set((taskRows || []).filter((r) => r.reward_claimed).map((r) => `${r.project_id}:${r.task_id}`));
+
+  let activeProject = null;
+  const projects = GRAND_PROJECTS_CONFIG.map((cfg, idx) => {
+    const prevDone = idx === 0 || projMap[GRAND_PROJECTS_CONFIG[idx - 1].id] === 'reward_claimed';
+    const isClaimed = projMap[cfg.id] === 'reward_claimed';
+
+    const tasks = cfg.tasks.map((t) => {
+      const progress = Math.min(t.target, evaluateTaskProgress(t, ctx));
+      const claimed = taskClaimedSet.has(`${cfg.id}:${t.id}`);
+      const status = !prevDone
+        ? 'Locked'
+        : claimed
+          ? 'Reward Claimed'
+          : progress >= t.target
+            ? 'Completed'
+            : 'In Progress';
+      return { ...t, progress, status };
+    });
+
+    const completedCount = tasks.filter((t) => t.progress >= t.target).length;
+    const allDone = completedCount === tasks.length;
+    const status = !prevDone ? 'Locked' : isClaimed ? 'Reward Claimed' : allDone ? 'Completed' : 'In Progress';
+
+    const projObj = { ...cfg, status, completedCount, totalTasks: tasks.length, tasks };
+    if (!activeProject && prevDone && !isClaimed) activeProject = projObj;
+    return projObj;
+  });
+
+  if (!activeProject) activeProject = projects[projects.length - 1];
+  return { activeProject, projects };
+}
+
+async function getGlobalProjectState(db, tgId) {
+  const gp = await db.prepare('SELECT * FROM global_projects WHERE id = ?').bind(GLOBAL_WORLD_PROJECT.id).first().catch(() => null);
+  const myRow = await db.prepare(
+    'SELECT COALESCE(SUM(amount), 0) AS total FROM global_project_contributions WHERE global_project_id = ? AND player_id = ?'
+  ).bind(GLOBAL_WORLD_PROJECT.id, tgId).first().catch(() => null);
+  return {
+    id: gp?.id || GLOBAL_WORLD_PROJECT.id,
+    title: gp?.title || GLOBAL_WORLD_PROJECT.title,
+    description: gp?.description || GLOBAL_WORLD_PROJECT.description,
+    targetAmount: gp?.target_amount || GLOBAL_WORLD_PROJECT.targetAmount,
+    currentAmount: gp?.current_amount || 0,
+    rewardText: gp?.reward_text || GLOBAL_WORLD_PROJECT.rewardText,
+    status: gp?.status || 'active',
+    myContribution: Number(myRow?.total || 0),
   };
 }
 
@@ -450,6 +598,8 @@ export default {
         territories: TERRITORIES_CONFIG,
         orderCategories: ORDER_CATEGORIES,
         decorations: DECORATIONS_CONFIG,
+        grandProjects: GRAND_PROJECTS_CONFIG,
+        globalProject: GLOBAL_WORLD_PROJECT,
         season: getCurrentSeason(now),
       });
     }
@@ -616,6 +766,7 @@ export default {
       }
 
       await env.DB.batch(statements);
+      await incrementStats(env.DB, tgId, { crops_planted: 1 });
       const state = await buildFarmStateResponse(env.DB, tgId, now);
       return jsonResponse({ ok: true, leveledUp: prog.leveledUp, ...state });
     }
@@ -668,10 +819,14 @@ export default {
       let totalXp = 0;
       const statements = [];
 
+      let vegYield = 0;
+      let berryYield = 0;
       for (const p of readyPlots) {
         const cfg = CROPS_CONFIG[p.crop_id];
         const y = cfg?.yieldAmount || 3;
         totalYield += y;
+        if (cfg?.category === 'vegetables') vegYield += y;
+        if (p.crop_id === 'strawberry') berryYield += y;
         totalXp += XP_REWARDS.harvest;
         statements.push(
           env.DB.prepare(
@@ -706,6 +861,11 @@ export default {
       }
 
       await env.DB.batch(statements);
+      await incrementStats(env.DB, tgId, {
+        crops_collected: totalYield,
+        vegetables_collected: vegYield,
+        strawberry_collected: berryYield,
+      });
       await bumpCompetitionAndMetrics(env.DB, tgId, prog.level, prog.coins, totalYield, 0, now);
       const state = await buildFarmStateResponse(env.DB, tgId, now);
       return jsonResponse({ ok: true, totalYield, xpEarned: totalXp, leveledUp: prog.leveledUp, ...state });
@@ -765,6 +925,7 @@ export default {
       );
 
       await env.DB.batch(statements);
+      await incrementStats(env.DB, tgId, { coins_earned: earned });
       const state = await buildFarmStateResponse(env.DB, tgId, now);
       return jsonResponse({ ok: true, earned, ...state });
     }
@@ -916,7 +1077,11 @@ export default {
         );
       }
       await env.DB.batch(statements);
-
+      const statKey =
+        cfg.productId === 'egg' ? 'eggs_collected'
+          : cfg.productId === 'milk' ? 'milk_collected'
+            : cfg.productId === 'wool' ? 'wool_collected' : 'bacon_collected';
+      await incrementStats(env.DB, tgId, { [statKey]: cfg.productAmount });
       const state = await buildFarmStateResponse(env.DB, tgId, now);
       return jsonResponse({ ok: true, leveledUp: prog.leveledUp, ...state });
     }
@@ -1029,6 +1194,7 @@ export default {
       );
 
       await env.DB.batch(statements);
+      await incrementStats(env.DB, tgId, { crops_planted: 1 });
       const state = await buildFarmStateResponse(env.DB, tgId, now);
       return jsonResponse({ ok: true, ...state });
     }
@@ -1070,6 +1236,10 @@ export default {
         );
       }
       await env.DB.batch(statements);
+      const prodStats = { items_produced: job.output_amount };
+      if (job.output_id === 'flour') prodStats.flour_produced = job.output_amount;
+      if (job.output_id === 'bread') prodStats.bread_produced = job.output_amount;
+      await incrementStats(env.DB, tgId, prodStats);
       await bumpCompetitionAndMetrics(env.DB, tgId, prog.level, prog.coins, 5, 1, now);
       const state = await buildFarmStateResponse(env.DB, tgId, now);
       return jsonResponse({ ok: true, leveledUp: prog.leveledUp, ...state });
@@ -1165,6 +1335,7 @@ export default {
       }
       await env.DB.batch(statements);
       await ensureActiveOrders(env.DB, tgId, prog.level, now);
+      await incrementStats(env.DB, tgId, { orders_completed: 1, coins_earned: order.reward_coins });
       await bumpCompetitionAndMetrics(env.DB, tgId, prog.level, prog.coins, 10, 0, now);
       const state = await buildFarmStateResponse(env.DB, tgId, now);
       return jsonResponse({ ok: true, rewardCoins: order.reward_coins, rewardXp: order.reward_xp, leveledUp: prog.leveledUp, ...state });
@@ -1287,6 +1458,7 @@ export default {
         );
       }
       await env.DB.batch(stmts);
+      await incrementStats(env.DB, tgId, { players_helped: 1, coins_earned: 15 });
       const state = await buildFarmStateResponse(env.DB, tgId, now);
       return jsonResponse({ ok: true, rewardCoins: 15, rewardXp: 5, ...state });
     }
@@ -1364,58 +1536,138 @@ export default {
       return jsonResponse({ ok: true, prestigeLevel: nextPrestige, ...state });
     }
 
-    // POST /api/sync (legacy compatibility for extended client features)
+    // ==================== GRAND PROJECTS & GLOBAL WORLD ====================
+    if (url.pathname === '/api/projects/claim-task' && request.method === 'POST') {
+      const { player } = await ensureNormalizedFarm(env.DB, verified, now);
+      const projectId = String(body.projectId || '');
+      const taskId = String(body.taskId || '');
+      const fullState = await buildFarmStateResponse(env.DB, tgId, now);
+      const proj = fullState.grandProjects.projects.find((p) => p.id === projectId);
+      if (!proj || proj.status === 'Locked') return jsonResponse({ ok: false, error: 'Проект ещё не открыт' }, 400);
+      const task = proj.tasks.find((t) => t.id === taskId);
+      if (!task) return jsonResponse({ ok: false, error: 'Задание не найдено' }, 404);
+      if (task.status === 'Reward Claimed') return jsonResponse({ ok: false, error: 'Награда уже получена' }, 400);
+      if (task.progress < task.target) return jsonResponse({ ok: false, error: 'Задание ещё не выполнено' }, 400);
+
+      const newCoins = player.coins + (task.rewardCoins || 0);
+      await env.DB.batch([
+        env.DB.prepare(
+          `INSERT INTO player_task_progress (player_id, project_id, task_id, reward_claimed, claimed_at)
+           VALUES (?, ?, ?, 1, ?)
+           ON CONFLICT(player_id, project_id, task_id) DO UPDATE SET reward_claimed = 1, claimed_at = ?`
+        ).bind(tgId, projectId, taskId, now, now),
+        env.DB.prepare('UPDATE players SET coins = ?, updated_at = ? WHERE telegram_id = ?').bind(newCoins, now, tgId),
+        env.DB.prepare(
+          `INSERT INTO transactions (player_id, action_type, currency, amount, balance_after, meta_json, request_id, created_at)
+           VALUES (?, 'project_task_reward', 'coins', ?, ?, ?, ?, ?)`
+        ).bind(tgId, task.rewardCoins || 0, newCoins, JSON.stringify({ projectId, taskId }), requestId, now),
+      ]);
+      await incrementStats(env.DB, tgId, { coins_earned: task.rewardCoins || 0 });
+      const state = await buildFarmStateResponse(env.DB, tgId, now);
+      return jsonResponse({ ok: true, rewardCoins: task.rewardCoins || 0, ...state });
+    }
+
+    if (url.pathname === '/api/projects/claim-project' && request.method === 'POST') {
+      const { player } = await ensureNormalizedFarm(env.DB, verified, now);
+      const projectId = String(body.projectId || '');
+      const fullState = await buildFarmStateResponse(env.DB, tgId, now);
+      const proj = fullState.grandProjects.projects.find((p) => p.id === projectId);
+      if (!proj) return jsonResponse({ ok: false, error: 'Проект не найден' }, 404);
+      if (proj.status === 'Reward Claimed') return jsonResponse({ ok: false, error: 'Награда уже получена' }, 400);
+      if (proj.completedCount < proj.totalTasks) return jsonResponse({ ok: false, error: 'Выполните все задания проекта' }, 400);
+
+      const r = proj.reward;
+      const prog = applyXpAndLevel({ ...player, coins: player.coins + (r.coins || 0) }, r.xp || 0);
+      const totalGems = (r.gems || 0) + prog.gemBonus;
+      const stmts = [
+        env.DB.prepare(
+          `INSERT INTO player_projects (player_id, project_id, status, completed_at)
+           VALUES (?, ?, 'reward_claimed', ?)
+           ON CONFLICT(player_id, project_id) DO UPDATE SET status = 'reward_claimed', completed_at = ?`
+        ).bind(tgId, projectId, now, now),
+        env.DB.prepare('UPDATE players SET level = ?, xp = ?, coins = ?, updated_at = ? WHERE telegram_id = ?')
+          .bind(prog.level, prog.xp, prog.coins, now, tgId),
+        env.DB.prepare(
+          `INSERT INTO transactions (player_id, action_type, currency, amount, balance_after, meta_json, request_id, created_at)
+           VALUES (?, 'grand_project_reward', 'coins', ?, ?, ?, ?, ?)`
+        ).bind(tgId, r.coins || 0, prog.coins, JSON.stringify({ projectId }), requestId, now),
+      ];
+      if (totalGems > 0) {
+        stmts.push(env.DB.prepare('UPDATE farms SET gems = gems + ?, updated_at = ? WHERE player_id = ?').bind(totalGems, now, tgId));
+      }
+      if (r.title) {
+        stmts.push(env.DB.prepare('INSERT OR IGNORE INTO player_titles (player_id, title, earned_at) VALUES (?, ?, ?)').bind(tgId, r.title, now));
+      }
+      if (r.decorId) {
+        stmts.push(env.DB.prepare('INSERT INTO farm_decorations (player_id, decor_id, x, y, created_at) VALUES (?, ?, 0, 0, ?)').bind(tgId, r.decorId, now));
+      }
+      await env.DB.batch(stmts);
+      await incrementStats(env.DB, tgId, { coins_earned: r.coins || 0 });
+      const state = await buildFarmStateResponse(env.DB, tgId, now);
+      return jsonResponse({ ok: true, reward: r, leveledUp: prog.leveledUp, ...state });
+    }
+
+    if (url.pathname === '/api/global/contribute' && request.method === 'POST') {
+      const { player } = await ensureNormalizedFarm(env.DB, verified, now);
+      const itemId = String(body.itemId || '');
+      const amount = Math.max(1, Math.min(100, Math.floor(Number(body.amount) || 1)));
+      const invRow = await env.DB.prepare(
+        `SELECT item_type, quantity FROM inventory WHERE player_id = ? AND item_id = ? AND item_type != 'seed' AND quantity >= ?`
+      ).bind(tgId, itemId, amount).first();
+      if (!invRow) return jsonResponse({ ok: false, error: 'Недостаточно ресурсов на складе' }, 400);
+
+      const coinReward = Math.round(getServerItemSellPrice(itemId) * amount * 1.2);
+      const xpReward = amount * 2;
+      const prog = applyXpAndLevel({ ...player, coins: player.coins + coinReward }, xpReward);
+
+      const stmts = [
+        env.DB.prepare(`UPDATE inventory SET quantity = quantity - ? WHERE player_id = ? AND item_id = ? AND item_type = ?`)
+          .bind(amount, tgId, itemId, invRow.item_type),
+        env.DB.prepare('UPDATE players SET level = ?, xp = ?, coins = ?, updated_at = ? WHERE telegram_id = ?')
+          .bind(prog.level, prog.xp, prog.coins, now, tgId),
+        env.DB.prepare(`UPDATE global_projects SET current_amount = current_amount + ? WHERE id = ?`)
+          .bind(amount, GLOBAL_WORLD_PROJECT.id),
+        env.DB.prepare(
+          `INSERT INTO global_project_contributions (global_project_id, player_id, amount, created_at) VALUES (?, ?, ?, ?)`
+        ).bind(GLOBAL_WORLD_PROJECT.id, tgId, amount, now),
+        env.DB.prepare(
+          `INSERT INTO transactions (player_id, action_type, currency, amount, balance_after, meta_json, request_id, created_at)
+           VALUES (?, 'global_contribute', 'coins', ?, ?, ?, ?, ?)`
+        ).bind(tgId, coinReward, prog.coins, JSON.stringify({ itemId, amount }), requestId, now),
+      ];
+      await env.DB.batch(stmts);
+      await incrementStats(env.DB, tgId, { coins_earned: coinReward });
+      await bumpCompetitionAndMetrics(env.DB, tgId, prog.level, prog.coins, amount * 2, 0, now);
+      const state = await buildFarmStateResponse(env.DB, tgId, now);
+      return jsonResponse({ ok: true, coinReward, xpReward, ...state });
+    }
+
+    // POST /api/sync (HARDENED: only stores safe UI preferences, never overwrites coins/xp/level/inventory!)
     if (url.pathname === '/api/sync' && request.method === 'POST') {
+      await ensureNormalizedFarm(env.DB, verified, now);
       const bodySync = body;
-      const name = verified.user.first_name || verified.user.username || 'Фермер';
-      const username = verified.user.username || '';
-
-      const existing = await env.DB.prepare('SELECT * FROM players WHERE telegram_id = ?').bind(tgId).first();
+      const existing = await env.DB.prepare('SELECT state_json FROM players WHERE telegram_id = ?').bind(tgId).first();
       if (bodySync.mode === 'load') {
-        return jsonResponse({ ok: true, state: existing ? JSON.parse(existing.state_json) : null });
+        return jsonResponse({ ok: true, state: existing ? JSON.parse(existing.state_json || '{}') : null });
       }
 
-      const state = bodySync.state;
-      if (!state || typeof state !== 'object') {
-        return jsonResponse({ ok: false, error: 'Missing state' }, 400);
+      const incoming = bodySync.state && typeof bodySync.state === 'object' ? bodySync.state : {};
+      let current = {};
+      try {
+        current = JSON.parse(existing?.state_json || '{}');
+      } catch {
+        current = {};
       }
+      const safePrefs = {
+        ...current,
+        soundEnabled: incoming.soundEnabled !== undefined ? Boolean(incoming.soundEnabled) : current.soundEnabled,
+        onboardingStep: incoming.onboardingStep !== undefined ? Math.min(4, Math.max(0, Number(incoming.onboardingStep) || 0)) : current.onboardingStep,
+      };
 
-      const level = Math.max(1, Number(state.level) || 1);
-      const xp = Math.max(0, Number(state.xp) || 0);
-      const coins = Math.max(0, Number(state.coins) || 0);
-      const rawRef = (verified.startParam || '').replace(/^ref_/, '');
-      const referrerId = existing?.referrer_id || (rawRef && rawRef !== tgId ? rawRef : '');
+      await env.DB.prepare('UPDATE players SET state_json = ?, updated_at = ? WHERE telegram_id = ?')
+        .bind(JSON.stringify(safePrefs), now, tgId).run();
 
-      let referralBonus = 0;
-      if (!existing && referrerId) {
-        const refPlayer = await env.DB.prepare('SELECT coins, state_json FROM players WHERE telegram_id = ?')
-          .bind(referrerId)
-          .first();
-        if (refPlayer) {
-          const refState = JSON.parse(refPlayer.state_json || '{}');
-          refState.coins = (Number(refState.coins) || 0) + 150;
-          await env.DB.prepare('UPDATE players SET coins = ?, state_json = ?, updated_at = ? WHERE telegram_id = ?')
-            .bind(refState.coins, JSON.stringify(refState), now, referrerId)
-            .run();
-        }
-        referralBonus = 100;
-        state.coins = (Number(state.coins) || 0) + referralBonus;
-      }
-
-      await env.DB.prepare(
-        `INSERT INTO players (telegram_id, name, username, level, xp, coins, state_json, referrer_id, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT(telegram_id) DO UPDATE SET
-           name = excluded.name,
-           username = excluded.username,
-           level = excluded.level,
-           xp = excluded.xp,
-           coins = excluded.coins,
-           state_json = excluded.state_json,
-           updated_at = excluded.updated_at`
-      ).bind(tgId, name, username, level, xp, coins, JSON.stringify(state), referrerId, now).run();
-
-      return jsonResponse({ ok: true, referralBonus });
+      return jsonResponse({ ok: true, referralBonus: 0 });
     }
 
     return jsonResponse({ ok: false, error: 'Not found' }, 404);

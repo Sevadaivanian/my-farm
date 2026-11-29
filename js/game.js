@@ -4,8 +4,11 @@ import {
   apiBuyAnimal,
   apiBuyDecor,
   apiBuySeed,
+  apiClaimGrandProject,
+  apiClaimProjectTask,
   apiCollectAnimal,
   apiCollectProduction,
+  apiContributeGlobal,
   apiExpandTerritory,
   apiFeedAnimal,
   apiGetFarmState,
@@ -33,6 +36,8 @@ import {
   CROP_ORDER,
   DECORATIONS_CONFIG,
   FERTILIZER_PRICE,
+  GLOBAL_WORLD_PROJECT,
+  GRAND_PROJECTS_CONFIG,
   PLOT_UNLOCK_COSTS,
   PRODUCTION_RECIPES_CONFIG,
   QUEST_TEMPLATES,
@@ -137,6 +142,11 @@ export function createInitialState(now = Date.now()) {
     expansions: [],
     decorations: [],
     prestigeLevel: 0,
+    claimedProjects: {},
+    claimedProjectTasks: {},
+    globalContribution: 0,
+    grandProjects: null,
+    globalProject: null,
     streak: { count: 0, lastClaimDate: '' },
     dailyQuests: createDailyQuestsState(getTodayKey(now)),
     friendInviteClaimed: false,
@@ -269,6 +279,12 @@ export class FarmGame {
     }
     if (snap.player.prestigeLevel !== undefined) {
       this.state.prestigeLevel = snap.player.prestigeLevel;
+    }
+    if (snap.grandProjects) {
+      this.state.grandProjects = snap.grandProjects;
+    }
+    if (snap.globalProject) {
+      this.state.globalProject = snap.globalProject;
     }
   }
 
@@ -506,6 +522,12 @@ export class FarmGame {
     }
     this.state.inventory[crop.id] = (this.state.inventory[crop.id] || 0) + yieldAmount;
     this.state.stats.harvested = (this.state.stats.harvested || 0) + yieldAmount;
+    if (crop.category === 'vegetables') {
+      this.state.stats.vegetables_collected = (this.state.stats.vegetables_collected || 0) + yieldAmount;
+    }
+    if (crop.id === 'strawberry') {
+      this.state.stats.strawberry_collected = (this.state.stats.strawberry_collected || 0) + yieldAmount;
+    }
     const leveledUp = this.addXp(XP_REWARDS.harvest);
     const dropped = this.tryDropCollectionItem(0.35);
     if ((this.state.onboardingStep || 0) < 3) this.state.onboardingStep = 3;
@@ -974,6 +996,11 @@ export class FarmGame {
     }
 
     this.state.inventory[cfg.productId] = (this.state.inventory[cfg.productId] || 0) + cfg.productAmount;
+    const prodStatKey =
+      cfg.productId === 'egg' ? 'eggs_collected'
+        : cfg.productId === 'milk' ? 'milk_collected'
+          : cfg.productId === 'wool' ? 'wool_collected' : 'bacon_collected';
+    this.state.stats[prodStatKey] = (this.state.stats[prodStatKey] || 0) + cfg.productAmount;
     animal.startTime = 0;
     animal.readyTime = 0;
     animal.status = 'hungry';
@@ -1103,6 +1130,9 @@ export class FarmGame {
     }
 
     this.state.inventory[job.outputId] = (this.state.inventory[job.outputId] || 0) + job.outputAmount;
+    this.state.stats.items_produced = (this.state.stats.items_produced || 0) + job.outputAmount;
+    if (job.outputId === 'flour') this.state.stats.flour_produced = (this.state.stats.flour_produced || 0) + job.outputAmount;
+    if (job.outputId === 'bread') this.state.stats.bread_produced = (this.state.stats.bread_produced || 0) + job.outputAmount;
     this.state.productionQueue.splice(idx, 1);
     const leveledUp = this.addXp(XP_REWARDS.production);
 
@@ -1440,6 +1470,140 @@ export class FarmGame {
     telegram.haptic('light');
     this.emit({ type: 'helpNeighbor', neighborId, leveledUp });
     return { ok: true, coins: 15, xp: 5, leveledUp };
+  }
+
+  // Grand Projects & Global World Project
+  getGrandProjectsState() {
+    if (this.state.grandProjects?.activeProject) return this.state.grandProjects;
+    const s = this.state.stats || {};
+    const evalTask = (t) => {
+      switch (t.type) {
+        case 'OWN_PLOTS': return (this.state.plots || []).filter((p) => p.unlocked).length;
+        case 'COLLECT_CROP':
+          if (t.filter === 'vegetables') return s.vegetables_collected || 0;
+          if (t.filter === 'strawberry') return s.strawberry_collected || 0;
+          return s.harvested || 0;
+        case 'OWN_ANIMAL':
+          return t.filter
+            ? (this.state.animals || []).filter((a) => a.animalType === t.filter).length
+            : (this.state.animals || []).length;
+        case 'COLLECT_ANIMAL_PRODUCT':
+          if (t.filter === 'egg') return s.eggs_collected || 0;
+          if (t.filter === 'milk') return s.milk_collected || 0;
+          return (s.eggs_collected || 0) + (s.milk_collected || 0) + (s.wool_collected || 0) + (s.bacon_collected || 0);
+        case 'BUILD_STRUCTURE':
+          return t.filter
+            ? (this.isBuildingUnlocked(t.filter) ? 1 : 0)
+            : (this.state.buildings || []).filter((b) => b.unlocked).length;
+        case 'PRODUCE_ITEM':
+          if (t.filter === 'flour') return s.flour_produced || 0;
+          if (t.filter === 'bread') return s.bread_produced || 0;
+          return s.items_produced || 0;
+        case 'COMPLETE_ORDER': return s.ordersDone || 0;
+        case 'EARN_COINS': return s.coinsEarned || 0;
+        case 'EXPAND_LAND': return (this.state.expansions || []).length;
+        case 'HELP_PLAYER': return (this.state.helpedNeighbors?.ids || []).length;
+        case 'REACH_LEVEL': return this.state.level || 1;
+        default: return 0;
+      }
+    };
+
+    let activeProject = null;
+    const projects = GRAND_PROJECTS_CONFIG.map((cfg, idx) => {
+      const prevDone = idx === 0 || Boolean(this.state.claimedProjects?.[GRAND_PROJECTS_CONFIG[idx - 1].id]);
+      const isClaimed = Boolean(this.state.claimedProjects?.[cfg.id]);
+      const tasks = cfg.tasks.map((t) => {
+        const progress = Math.min(t.target, evalTask(t));
+        const claimed = Boolean(this.state.claimedProjectTasks?.[`${cfg.id}:${t.id}`]);
+        const status = !prevDone ? 'Locked' : claimed ? 'Reward Claimed' : progress >= t.target ? 'Completed' : 'In Progress';
+        return { ...t, progress, status };
+      });
+      const completedCount = tasks.filter((t) => t.progress >= t.target).length;
+      const status = !prevDone ? 'Locked' : isClaimed ? 'Reward Claimed' : completedCount === tasks.length ? 'Completed' : 'In Progress';
+      const p = { ...cfg, status, completedCount, totalTasks: tasks.length, tasks };
+      if (!activeProject && prevDone && !isClaimed) activeProject = p;
+      return p;
+    });
+    if (!activeProject) activeProject = projects[projects.length - 1];
+    return { activeProject, projects };
+  }
+
+  getGlobalProjectState() {
+    if (this.state.globalProject) return this.state.globalProject;
+    return {
+      ...GLOBAL_WORLD_PROJECT,
+      currentAmount: this.state.globalContribution || 0,
+      myContribution: this.state.globalContribution || 0,
+      status: 'active',
+    };
+  }
+
+  claimProjectTask(projectId, taskId) {
+    const gp = this.getGrandProjectsState();
+    const proj = gp.projects.find((p) => p.id === projectId);
+    const task = proj?.tasks.find((t) => t.id === taskId);
+    if (!proj || proj.status === 'Locked') return { ok: false, reason: 'Проект закрыт' };
+    if (!task || task.status === 'Reward Claimed') return { ok: false, reason: 'Уже получено' };
+    if (task.progress < task.target) return { ok: false, reason: 'Задание ещё не выполнено' };
+
+    this.state.claimedProjectTasks = { ...(this.state.claimedProjectTasks || {}), [`${projectId}:${taskId}`]: true };
+    this.state.coins += task.rewardCoins || 0;
+    this.state.grandProjects = null;
+    sound.playCoin();
+    telegram.haptic('success');
+    this.emit({ type: 'claimProjectTask', projectId, taskId });
+    apiClaimProjectTask(projectId, taskId).then((snap) => {
+      if (snap?.ok) {
+        this.applyServerSnapshot(snap);
+        this.emit({ type: 'serverSync' });
+      }
+    });
+    return { ok: true, rewardCoins: task.rewardCoins || 0 };
+  }
+
+  claimGrandProject(projectId) {
+    const gp = this.getGrandProjectsState();
+    const proj = gp.projects.find((p) => p.id === projectId);
+    if (!proj || proj.status === 'Reward Claimed') return { ok: false, reason: 'Уже получено' };
+    if (proj.completedCount < proj.totalTasks) return { ok: false, reason: 'Выполните все задания проекта' };
+
+    this.state.claimedProjects = { ...(this.state.claimedProjects || {}), [projectId]: true };
+    this.state.coins += proj.reward.coins || 0;
+    this.state.gems = (this.state.gems || 0) + (proj.reward.gems || 0);
+    const leveledUp = this.addXp(proj.reward.xp || 0);
+    this.state.grandProjects = null;
+    sound.playLevelUp();
+    telegram.haptic('success');
+    this.emit({ type: 'claimGrandProject', projectId, leveledUp });
+    apiClaimGrandProject(projectId).then((snap) => {
+      if (snap?.ok) {
+        this.applyServerSnapshot(snap);
+        this.emit({ type: 'serverSync' });
+      }
+    });
+    return { ok: true, reward: proj.reward, leveledUp };
+  }
+
+  contributeGlobalProject(itemId, amount = 1) {
+    const owned = this.state.inventory[itemId] || 0;
+    if (owned < amount) return { ok: false, reason: 'Недостаточно ресурсов на складе' };
+    this.state.inventory[itemId] -= amount;
+    const coinReward = Math.round(getItemSellPrice(itemId) * amount * 1.2);
+    const xpReward = amount * 2;
+    this.state.coins += coinReward;
+    this.state.globalContribution = (this.state.globalContribution || 0) + amount;
+    this.state.globalProject = null;
+    const leveledUp = this.addXp(xpReward);
+    sound.playCoin();
+    telegram.haptic('success');
+    this.emit({ type: 'globalContribute', itemId, amount, coinReward, xpReward, leveledUp });
+    apiContributeGlobal(itemId, amount).then((snap) => {
+      if (snap?.ok) {
+        this.applyServerSnapshot(snap);
+        this.emit({ type: 'serverSync' });
+      }
+    });
+    return { ok: true, coinReward, xpReward, leveledUp };
   }
 
   reset() {
