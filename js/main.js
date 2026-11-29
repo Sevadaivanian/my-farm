@@ -1,4 +1,4 @@
-import { fetchLeaderboard } from './api.js';
+import { fetchLeaderboard, fetchReferralInfo } from './api.js';
 import {
   ACHIEVEMENTS,
   ALL_SELLABLE_ORDER,
@@ -886,6 +886,55 @@ function renderActiveModal() {
   }
 
   if (activeModalType === 'kitchen') {
+    const cowSt = game.getCowStatus();
+    const cowRow = document.createElement('div');
+    cowRow.className = `modal-item-row ${cowSt.status === 'locked' ? 'locked' : ''}`;
+    let cowSub = 'Откроется на 2 уровне';
+    let cowBtnText = 'Уровень 2';
+    let cowBtnCls = 'pill-btn orange';
+    let cowDisabled = true;
+
+    if (cowSt.status === 'hungry') {
+      const hasWheat = (game.state.inventory.wheat || 0) >= 2;
+      cowSub = `Покормите 2 пшеницы → 2 🥛 Молока (у вас пшеницы: ${game.state.inventory.wheat || 0})`;
+      cowBtnText = 'Покормить (2 🌾)';
+      cowBtnCls = 'pill-btn blue';
+      cowDisabled = !hasWheat;
+    } else if (cowSt.status === 'milking') {
+      cowSub = `Молоко будет готово через ${formatTime(cowSt.remainingMs)}`;
+      cowBtnText = `🕒 ${formatTime(cowSt.remainingMs)}`;
+    } else if (cowSt.status === 'ready') {
+      cowSub = 'Свежее молоко готово!';
+      cowBtnText = 'Собрать 2 🥛';
+      cowBtnCls = 'pill-btn green';
+      cowDisabled = false;
+    }
+
+    cowRow.innerHTML = `
+      <div class="modal-item-icon"><span class="emoji-item-icon">🐄</span></div>
+      <div class="modal-item-info">
+        <div class="modal-item-title">Коровка в амбаре</div>
+        <div class="modal-item-sub">${cowSub}</div>
+      </div>
+      <div class="modal-actions"></div>
+    `;
+    const cowBtn = document.createElement('button');
+    cowBtn.className = cowBtnCls;
+    cowBtn.disabled = cowDisabled;
+    cowBtn.textContent = cowBtnText;
+    cowBtn.addEventListener('click', () => {
+      if (cowSt.status === 'hungry') {
+        const res = game.feedCow();
+        if (res.ok) showToast('Коровка покормлена! Молоко через 40с');
+        else showToast(res.reason);
+      } else if (cowSt.status === 'ready') {
+        const res = game.collectMilk();
+        if (res.ok) showToast('Собрано: 2 🥛 Молока (+25 XP)!');
+      }
+    });
+    cowRow.querySelector('.modal-actions').appendChild(cowBtn);
+    els.modalBody.appendChild(cowRow);
+
     for (const recipe of RECIPES) {
       const can = game.canCraft(recipe.id);
       const ingText = Object.entries(recipe.ingredients)
@@ -984,26 +1033,36 @@ function renderActiveModal() {
 
   if (activeModalType === 'invite') {
     const claimed = Boolean(game.state.friendInviteClaimed);
+    const tgUserId = window.Telegram?.WebApp?.initDataUnsafe?.user?.id || '';
     const row = document.createElement('div');
     row.className = 'modal-item-row';
     row.innerHTML = `
       <div class="modal-item-icon"><span class="emoji-item-icon">🤝</span></div>
       <div class="modal-item-info">
         <div class="modal-item-title">Позови друзей на ферму!</div>
-        <div class="modal-item-sub">Поделись игрой в Telegram и получи <b>+120 🪙</b> и <b>+1 🧪 Удобрение</b>!</div>
+        <div class="modal-item-sub">Бонус: <b>+150 🪙</b> вам за каждого нового друга и <b>+100 🪙</b> другу!</div>
+        <div class="modal-item-sub" id="referral-count-line">Приглашено друзей: ...</div>
       </div>
     `;
     els.modalBody.appendChild(row);
 
+    fetchReferralInfo().then((info) => {
+      const line = document.getElementById('referral-count-line');
+      if (!line) return;
+      line.textContent = info ? `Приглашено друзей: ${info.referralCount}` : 'Откройте в Telegram для учёта друзей';
+    });
+
     const shareBtn = document.createElement('button');
     shareBtn.className = 'pill-btn blue modal-footer-btn';
-    shareBtn.textContent = claimed ? 'Поделиться ещё раз 📤' : 'Пригласить друга (+120 🪙 +1 🧪)';
+    shareBtn.textContent = claimed ? 'Поделиться ссылкой 📤' : 'Пригласить друга (+120 🪙 +1 🧪)';
     shareBtn.addEventListener('click', () => {
-      const shareUrl = `https://t.me/share/url?url=${encodeURIComponent(window.location.href)}&text=${encodeURIComponent('Играю в «Моя Ферма»! Заходи выращивать урожай 🥕🍅')}`;
+      const baseUrl = window.location.href.split('?')[0];
+      const refUrl = tgUserId ? `${baseUrl}?startapp=ref_${tgUserId}` : baseUrl;
+      const shareUrl = `https://t.me/share/url?url=${encodeURIComponent(refUrl)}&text=${encodeURIComponent('Играю в «Моя Ферма»! Заходи выращивать урожай 🥕🍅')}`;
       if (window.Telegram?.WebApp?.openTelegramLink) {
         window.Telegram.WebApp.openTelegramLink(shareUrl);
       } else {
-        navigator.clipboard?.writeText(window.location.href).catch(() => {});
+        navigator.clipboard?.writeText(refUrl).catch(() => {});
         window.open(shareUrl, '_blank');
       }
       if (!claimed) {

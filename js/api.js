@@ -54,3 +54,18 @@ export async function fetchLeaderboard() {
     return null;
   }
 }
+
+export async function fetchReferralInfo() {
+  const initData = getInitData();
+  if (!initData) return null;
+  try {
+    const res = await fetch(`${API_BASE_URL}/api/referrals`, {
+      headers: { 'X-Telegram-Init-Data': initData },
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    return data.ok ? data : null;
+  } catch {
+    return null;
+  }
+}

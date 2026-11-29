@@ -1,6 +1,18 @@
 // Crop, produce, recipe, booster, and quest definitions
 
 export const CROPS = {
+  wheat: {
+    id: 'wheat',
+    name: 'Пшеница',
+    seedName: 'Семена пшеницы',
+    growSeconds: 15,
+    seedPrice: 10,
+    sellPrice: 25,
+    xp: 12,
+    unlockLevel: 1,
+    initialHarvest: 0,
+    initialSeeds: 2,
+  },
   carrot: {
     id: 'carrot',
     name: 'Морковь',
@@ -51,11 +63,14 @@ export const CROPS = {
   },
 };
 
-export const CROP_ORDER = ['carrot', 'potato', 'corn', 'tomato'];
+export const CROP_ORDER = ['carrot', 'potato', 'corn', 'tomato', 'wheat'];
 
 export const EXTRA_ITEMS = {
   apple: { id: 'apple', name: 'Яблоко', sellPrice: 40, icon: '🍎' },
   egg: { id: 'egg', name: 'Яйцо', sellPrice: 65, icon: '🥚' },
+  milk: { id: 'milk', name: 'Молоко', sellPrice: 80, icon: '🥛' },
+  bread: { id: 'bread', name: 'Хлеб', sellPrice: 115, icon: '🍞' },
+  cheese: { id: 'cheese', name: 'Сыр', sellPrice: 220, icon: '🧀' },
   draniki: { id: 'draniki', name: 'Драники', sellPrice: 240, icon: '🥞' },
   pie: { id: 'pie', name: 'Ябл. пирог', sellPrice: 260, icon: '🥧' },
   salad: { id: 'salad', name: 'Салат', sellPrice: 320, icon: '🥗' },
@@ -66,14 +81,34 @@ export const ALL_SELLABLE_ORDER = [
   'potato',
   'corn',
   'tomato',
+  'wheat',
   'apple',
   'egg',
+  'milk',
+  'bread',
+  'cheese',
   'draniki',
   'pie',
   'salad',
 ];
 
 export const RECIPES = [
+  {
+    id: 'bread',
+    name: 'Свежий хлеб',
+    icon: '🍞',
+    ingredients: { wheat: 3 },
+    xp: 30,
+    sellPrice: 115,
+  },
+  {
+    id: 'cheese',
+    name: 'Фермерский сыр',
+    icon: '🧀',
+    ingredients: { milk: 2 },
+    xp: 55,
+    sellPrice: 220,
+  },
   {
     id: 'draniki',
     name: 'Драники',
@@ -121,6 +156,7 @@ export const FERTILIZER_PRICE = 30;
 export const WATERING_CAN_PRICE = 250;
 export const APPLE_COOLDOWN_MS = 60 * 1000;
 export const CHICKEN_COOLDOWN_MS = 30 * 1000;
+export const COW_COOLDOWN_MS = 40 * 1000;
 
 export function xpForLevel(level) {
   return 100 + (level - 1) * 75;
@@ -202,6 +238,18 @@ export function getCropSvg(cropId, stage = 'mature') {
               <stop offset="100%" stop-color="#cc1912"/>
             </radialGradient>
           </defs>
+        </svg>`;
+    case 'wheat':
+      return `
+        <svg viewBox="0 0 64 64" class="crop-svg" aria-hidden="true">
+          <path d="M32 56 V18" stroke="#c88d19" stroke-width="3.5" stroke-linecap="round"/>
+          <ellipse cx="26" cy="24" rx="5" ry="3" transform="rotate(-35 26 24)" fill="#ffd84d" stroke="#8f5d08" stroke-width="1.6"/>
+          <ellipse cx="38" cy="24" rx="5" ry="3" transform="rotate(35 38 24)" fill="#ffd84d" stroke="#8f5d08" stroke-width="1.6"/>
+          <ellipse cx="26" cy="33" rx="5" ry="3" transform="rotate(-35 26 33)" fill="#ffc928" stroke="#8f5d08" stroke-width="1.6"/>
+          <ellipse cx="38" cy="33" rx="5" ry="3" transform="rotate(35 38 33)" fill="#ffc928" stroke="#8f5d08" stroke-width="1.6"/>
+          <ellipse cx="26" cy="42" rx="5" ry="3" transform="rotate(-35 26 42)" fill="#f2b818" stroke="#8f5d08" stroke-width="1.6"/>
+          <ellipse cx="38" cy="42" rx="5" ry="3" transform="rotate(35 38 42)" fill="#f2b818" stroke="#8f5d08" stroke-width="1.6"/>
+          <ellipse cx="32" cy="14" rx="3.5" ry="6" fill="#ffe473" stroke="#8f5d08" stroke-width="1.6"/>
         </svg>`;
     default:
       return '';

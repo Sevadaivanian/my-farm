@@ -83,6 +83,19 @@ export default {
       return jsonResponse({ ok: true, players: results || [] });
     }
 
+    // GET /api/referrals
+    if (url.pathname === '/api/referrals' && request.method === 'GET') {
+      const initData = request.headers.get('X-Telegram-Init-Data') || '';
+      const verified = await verifyTelegramInitData(initData, env.BOT_TOKEN);
+      if (!verified) return jsonResponse({ ok: false, error: 'Unauthorized' }, 401);
+
+      const tgId = String(verified.user.id);
+      const countRow = await env.DB.prepare('SELECT COUNT(*) AS cnt FROM players WHERE referrer_id = ?')
+        .bind(tgId)
+        .first();
+      return jsonResponse({ ok: true, telegramId: tgId, referralCount: Number(countRow?.cnt || 0) });
+    }
+
     // POST /api/sync
     if (url.pathname === '/api/sync' && request.method === 'POST') {
       const initData = request.headers.get('X-Telegram-Init-Data') || '';
@@ -121,8 +134,25 @@ export default {
       const level = Math.max(1, Number(state.level) || 1);
       const xp = Math.max(0, Number(state.xp) || 0);
       const coins = Math.max(0, Number(state.coins) || 0);
+      const rawRef = (verified.startParam || '').replace(/^ref_/, '');
+      const referrerId = existing?.referrer_id || (rawRef && rawRef !== tgId ? rawRef : '');
+
+      // Reward referrer once when a brand-new player joins via startapp=ref_<id>
+      if (!existing && referrerId) {
+        const refPlayer = await env.DB.prepare('SELECT coins, state_json FROM players WHERE telegram_id = ?')
+          .bind(referrerId)
+          .first();
+        if (refPlayer) {
+          const refState = JSON.parse(refPlayer.state_json);
+          refState.coins = (Number(refState.coins) || 0) + 150;
+          await env.DB.prepare('UPDATE players SET coins = ?, state_json = ?, updated_at = ? WHERE telegram_id = ?')
+            .bind(refState.coins, JSON.stringify(refState), now, referrerId)
+            .run();
+        }
+        state.coins = (Number(state.coins) || 0) + 100;
+      }
+
       const stateJson = JSON.stringify(state);
-      const referrerId = existing?.referrer_id || verified.startParam || '';
 
       await env.DB.prepare(
         `INSERT INTO players (telegram_id, name, username, level, xp, coins, state_json, referrer_id, updated_at)

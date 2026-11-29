@@ -4,6 +4,7 @@ import {
   APPLE_COOLDOWN_MS,
   CAT_UPGRADE_COSTS,
   CHICKEN_COOLDOWN_MS,
+  COW_COOLDOWN_MS,
   CROPS,
   CROP_ORDER,
   FERTILIZER_PRICE,
@@ -88,6 +89,7 @@ export function createInitialState(now = Date.now()) {
     lastAppleAt: now - APPLE_COOLDOWN_MS, // Ready on first launch!
     chickenFedAt: 0,
     chickenReady: false,
+    cowFedAt: 0,
     streak: { count: 0, lastClaimDate: '' },
     dailyQuests: createDailyQuestsState(getTodayKey(now)),
     friendInviteClaimed: false,
@@ -539,6 +541,42 @@ export class FarmGame {
     sound.playHarvest();
     telegram.haptic('success');
     this.emit({ type: 'collectEggs', amount: 2, leveledUp });
+    return { ok: true, amount: 2, leveledUp };
+  }
+
+  // Cow (Barn, level 2+)
+  getCowStatus(now = Date.now()) {
+    if (this.state.level < 2) return { status: 'locked', remainingMs: 0 };
+    if (!this.state.cowFedAt) return { status: 'hungry', remainingMs: 0 };
+    const elapsed = now - this.state.cowFedAt;
+    if (elapsed >= COW_COOLDOWN_MS) return { status: 'ready', remainingMs: 0 };
+    return { status: 'milking', remainingMs: COW_COOLDOWN_MS - elapsed };
+  }
+
+  feedCow() {
+    const st = this.getCowStatus();
+    if (st.status === 'locked') return { ok: false, reason: 'Коровка откроется на 2 уровне' };
+    if (st.status !== 'hungry') return { ok: false, reason: 'Коровка уже покормлена' };
+    if ((this.state.inventory.wheat || 0) < 2) {
+      return { ok: false, reason: 'Нужно 2 пшеницы со склада' };
+    }
+    this.state.inventory.wheat -= 2;
+    this.state.cowFedAt = Date.now();
+    sound.playPlant();
+    telegram.haptic('light');
+    this.emit({ type: 'feedCow' });
+    return { ok: true };
+  }
+
+  collectMilk() {
+    const st = this.getCowStatus();
+    if (st.status !== 'ready') return { ok: false, reason: 'Молоко ещё не готово' };
+    this.state.cowFedAt = 0;
+    this.state.inventory.milk = (this.state.inventory.milk || 0) + 2;
+    const leveledUp = this.addXp(25);
+    sound.playHarvest();
+    telegram.haptic('success');
+    this.emit({ type: 'collectMilk', amount: 2, leveledUp });
     return { ok: true, amount: 2, leveledUp };
   }
 
