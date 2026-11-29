@@ -375,6 +375,7 @@ export class FarmGame {
     this.state.stats.harvested = (this.state.stats.harvested || 0) + yieldAmount;
     const leveledUp = this.addXp(crop.xp);
     const dropped = this.tryDropCollectionItem(0.35);
+    if ((this.state.onboardingStep || 0) < 3) this.state.onboardingStep = 3;
 
     plot.cropId = null;
     plot.plantedAt = 0;
@@ -412,6 +413,7 @@ export class FarmGame {
 
     if (items.length === 0) return { ok: false, reason: 'Нет готового урожая' };
 
+    if ((this.state.onboardingStep || 0) < 3) this.state.onboardingStep = 3;
     sound.playHarvest();
     telegram.haptic('success');
     this.emit({ type: 'harvestAll', items, xp: totalXp, leveledUp });
@@ -488,7 +490,7 @@ export class FarmGame {
     const leveledUp = this.addXp(order.rewardXp);
     this.state.orders[idx] = generateOrder(this.state.level, idx);
     this.incrementQuest('trade', 1);
-    if ((this.state.onboardingStep || 0) < 3) this.state.onboardingStep = 3;
+    if ((this.state.onboardingStep || 0) < 4) this.state.onboardingStep = 4;
 
     sound.playCoin();
     telegram.haptic('success');

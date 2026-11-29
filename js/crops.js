@@ -147,7 +147,7 @@ export const ACHIEVEMENTS = [
   { id: 'harvester', title: 'Первые плоды', desc: 'Собрать 15 ед. урожая', stat: 'harvested', target: 15, rewardCoins: 120, rewardXp: 25, rewardFertilizer: 1 },
   { id: 'orders', title: 'Любимец соседей', desc: 'Выполнить 3 заказа', stat: 'ordersDone', target: 3, rewardCoins: 220, rewardXp: 50, rewardFertilizer: 0 },
   { id: 'rich', title: 'Богатый фермер', desc: 'Заработать 2000 монет', stat: 'coinsEarned', target: 2000, rewardCoins: 300, rewardXp: 60, rewardFertilizer: 1 },
-  { id: 'landlord', title: 'Большой участок', desc: 'Открыть все 4 грядки', stat: 'plotsUnlocked', target: 4, rewardCoins: 500, rewardXp: 100, rewardFertilizer: 1 },
+  { id: 'landlord', title: 'Большой участок', desc: 'Открыть все 6 грядок', stat: 'plotsUnlocked', target: 6, rewardCoins: 700, rewardXp: 150, rewardFertilizer: 2 },
 ];
 
 export const COLLECTIONS = [
@@ -187,7 +187,7 @@ export const STORY_QUESTS = [
   { id: 'sq5', title: 'Расширение владений', desc: 'Откройте 3-ю грядку в магазине', stat: 'plotsUnlocked', target: 3, rewardCoins: 280, rewardXp: 80, rewardFertilizer: 2 },
 ];
 
-export const PLOT_UNLOCK_COSTS = [0, 0, 350, 750];
+export const PLOT_UNLOCK_COSTS = [0, 0, 300, 650, 1200, 2000];
 
 export const FERTILIZER_PRICE = 30;
 export const WATERING_CAN_PRICE = 250;

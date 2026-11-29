@@ -40,6 +40,7 @@ const els = {
   weatherPill: document.getElementById('weather-pill'),
   weatherRain: document.getElementById('weather-rain'),
   onboardingBanner: document.getElementById('onboarding-banner'),
+  onboardingStepLabel: document.getElementById('onboarding-step-label'),
   onboardingText: document.getElementById('onboarding-text'),
   onboardingClose: document.getElementById('onboarding-close'),
   modalBackdrop: document.getElementById('modal-backdrop'),
@@ -131,11 +132,13 @@ function renderHUD() {
 
   const obStep = game.state.onboardingStep || 0;
   const obTips = [
-    '💡 Шаг 1/3: Нажмите на «Свободную грядку» или «Посадить», чтобы вырастить урожай!',
-    '💡 Шаг 2/3: Нажмите на растущую грядку для полива 💧 (ускоряет рост ×2) или соберите готовое!',
-    '💡 Шаг 3/3: Откройте «📋 Заказы» — соседи платят на 45% больше монет!',
+    'Нажмите на «Свободную грядку», чтобы посадить первые семена!',
+    'Нажмите на растущую грядку, чтобы полить её 💧 и ускорить рост ×2!',
+    'Соберите созревший урожай кнопкой «Собрать готовое» или по грядке!',
+    'Откройте «📋 Заказы», чтобы выгодно продать урожай соседям!',
   ];
-  if (obStep < 3) {
+  if (obStep < 4) {
+    els.onboardingStepLabel.textContent = `Обучение · Шаг ${obStep + 1}/4`;
     els.onboardingText.textContent = obTips[obStep];
     els.onboardingBanner.hidden = false;
   } else {
@@ -225,6 +228,34 @@ function renderPlots() {
     card.addEventListener('click', () => handlePlotTap(index, card));
     els.plotsGrid.appendChild(card);
   });
+
+  const nextPlotCost = game.getNextPlotCost();
+  const totalCards = game.state.plots.length + (nextPlotCost !== null ? 1 : 0);
+  els.plotsGrid.classList.toggle('is-compact', totalCards > 4);
+
+  if (nextPlotCost !== null) {
+    const buyCard = document.createElement('div');
+    buyCard.className = 'plot-card is-buyable';
+    buyCard.innerHTML = `
+      <div class="plot-soil">
+        <div class="plot-empty-inner">
+          <div class="plot-plus-badge">+</div>
+          <div class="plot-empty-label">Новая грядка</div>
+          <div class="plot-buy-price">🪙 ${nextPlotCost}</div>
+        </div>
+      </div>
+    `;
+    buyCard.addEventListener('click', () => {
+      const res = game.unlockNextPlot();
+      if (res.ok) {
+        spawnFloatingFx('🌱 +1 грядка!', buyCard);
+        showToast(`Открыта грядка #${game.state.plots.length}!`);
+      } else {
+        showToast(`${res.reason} (нужно ${nextPlotCost} 🪙)`);
+      }
+    });
+    els.plotsGrid.appendChild(buyCard);
+  }
 }
 
 function renderWarehouse() {
@@ -262,10 +293,37 @@ function renderWarehouse() {
   }
 }
 
+function updateTutorialSpotlight() {
+  document.querySelectorAll('.tut-highlight').forEach((el) => el.classList.remove('tut-highlight'));
+  const step = game.state.onboardingStep || 0;
+  if (step >= 4 || activeModalType) return;
+
+  let target = null;
+  if (step === 0) {
+    const emptyIdx = game.getEmptyPlotIndex();
+    target = emptyIdx !== -1
+      ? els.plotsGrid.querySelector(`[data-plot-index="${emptyIdx}"]`)
+      : document.getElementById('btn-plant');
+  } else if (step === 1) {
+    const idx = game.state.plots.findIndex((p) => p.cropId && !p.watered && game.getPlotStatus(p).status === 'growing');
+    target = idx !== -1 ? els.plotsGrid.querySelector(`[data-plot-index="${idx}"]`) : null;
+  } else if (step === 2) {
+    const readyIdx = game.state.plots.findIndex((p) => game.getPlotStatus(p).status === 'ready');
+    target = readyIdx !== -1
+      ? els.plotsGrid.querySelector(`[data-plot-index="${readyIdx}"]`)
+      : document.getElementById('btn-harvest');
+  } else if (step === 3) {
+    target = document.getElementById('btn-orders');
+  }
+
+  if (target) target.classList.add('tut-highlight');
+}
+
 function renderAll() {
   renderHUD();
   renderPlots();
   renderWarehouse();
+  updateTutorialSpotlight();
   if (activeModalType) {
     renderActiveModal();
   }
@@ -309,6 +367,7 @@ function openModal(type, title) {
   activeModalType = type;
   els.modalTitle.textContent = title;
   els.modalBackdrop.hidden = false;
+  updateTutorialSpotlight();
   renderActiveModal();
 }
 
@@ -316,6 +375,7 @@ function closeModal() {
   activeModalType = null;
   pendingPlotIndex = null;
   els.modalBackdrop.hidden = true;
+  updateTutorialSpotlight();
 }
 
 function openPlantModal(plotIndex = null) {
@@ -337,6 +397,7 @@ function openSellModal() {
 }
 
 function openOrdersModal() {
+  game.advanceOnboarding(4);
   openModal('orders', '📋 Доска заказов');
 }
 
@@ -1346,7 +1407,7 @@ document.getElementById('hotspot-apple-tree').addEventListener('click', (e) => {
 
 document.getElementById('hotspot-barn').addEventListener('click', openKitchenModal);
 
-els.onboardingClose.addEventListener('click', () => game.advanceOnboarding(3));
+els.onboardingClose.addEventListener('click', () => game.advanceOnboarding(4));
 
 els.modalClose.addEventListener('click', closeModal);
 els.modalBackdrop.addEventListener('click', (e) => {
