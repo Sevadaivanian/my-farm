@@ -2,6 +2,7 @@ import { fetchLeaderboard, fetchReferralInfo } from './api.js';
 import {
   ACHIEVEMENTS,
   ALL_SELLABLE_ORDER,
+  COLLECTIONS,
   CROPS,
   CROP_ORDER,
   EXTRA_ITEMS,
@@ -32,6 +33,7 @@ const els = {
   readyBadge: document.getElementById('ready-badge'),
   ordersDot: document.getElementById('orders-dot'),
   questsDot: document.getElementById('quests-dot'),
+  collectionsDot: document.getElementById('collections-dot'),
   chickenBadge: document.getElementById('chicken-badge'),
   appleBadge: document.getElementById('apple-badge'),
   soundBtn: document.getElementById('btn-sound'),
@@ -96,10 +98,12 @@ function renderHUD() {
   if (readyCount > 0) els.readyBadge.textContent = String(readyCount);
 
   els.ordersDot.hidden = !game.hasReadyOrder();
+  els.collectionsDot.hidden = !game.hasReadyCollection();
   els.questsDot.hidden = !(
     game.hasClaimableQuest() ||
     game.canClaimDailyStreak(now) ||
-    game.hasClaimableAchievement()
+    game.hasClaimableAchievement() ||
+    game.isStoryQuestReady()
   );
 
   const weatherType = game.getWeatherType(now);
@@ -280,6 +284,7 @@ function handlePlotTap(index, cardEl) {
     const res = game.harvestPlot(index);
     if (res.ok) {
       spawnFloatingFx(`+${res.yieldAmount} ур. +${res.xp} XP`, cardEl);
+      if (res.dropped) showToast(`✨ Найдено: ${res.dropped.icon} ${res.dropped.name}!`);
       if (res.leveledUp) showToast(`🎉 Новый уровень ${game.state.level}!`);
     }
     return;
@@ -355,6 +360,10 @@ function openCatModal() {
   openModal('cat', '🐱 Котик-помощник');
 }
 
+function openCollectionsModal() {
+  openModal('collections', '🧺 Коллекции находок');
+}
+
 async function openLeaderboardModal() {
   openModal('leaderboard', '🏆 Топ фермеров');
   els.modalBody.innerHTML = '<div class="modal-item-row"><div class="modal-item-info"><div class="modal-item-title">Загрузка рейтинга...</div></div></div>';
@@ -388,6 +397,7 @@ async function openLeaderboardModal() {
 
   players.forEach((p, idx) => {
     const medal = idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `#${idx + 1}`;
+    const canHelp = game.canHelpNeighbor(p.telegram_id);
     const row = document.createElement('div');
     row.className = 'modal-item-row';
     row.innerHTML = `
@@ -396,7 +406,24 @@ async function openLeaderboardModal() {
         <div class="modal-item-title">${p.name}${p.username ? ` (@${p.username})` : ''}</div>
         <div class="modal-item-sub">Уровень ${p.level} · 🪙 ${p.coins}</div>
       </div>
+      <div class="modal-actions"></div>
     `;
+    const helpBtn = document.createElement('button');
+    helpBtn.className = canHelp ? 'pill-btn green' : 'pill-btn orange';
+    helpBtn.disabled = !canHelp;
+    helpBtn.textContent = canHelp ? '🎁 +15🪙' : 'Помогли ✓';
+    helpBtn.addEventListener('click', () => {
+      const res = game.helpNeighbor(p.telegram_id);
+      if (res.ok) {
+        showToast(`Вы помогли ${p.name}! +15 🪙 +5 XP`);
+        helpBtn.disabled = true;
+        helpBtn.className = 'pill-btn orange';
+        helpBtn.textContent = 'Помогли ✓';
+      } else {
+        showToast(res.reason);
+      }
+    });
+    row.querySelector('.modal-actions').appendChild(helpBtn);
     els.modalBody.appendChild(row);
   });
 }
@@ -535,6 +562,41 @@ function renderActiveModal() {
       });
     }
     els.modalBody.appendChild(upgBtn);
+    return;
+  }
+
+  if (activeModalType === 'collections') {
+    for (const col of COLLECTIONS) {
+      const ready = game.canExchangeCollection(col.id);
+      const itemsHtml = col.items
+        .map((item) => {
+          const cnt = game.state.collections?.[item.id] || 0;
+          return `<span style="opacity:${cnt > 0 ? 1 : 0.45};margin-right:6px;">${item.icon}×${cnt}</span>`;
+        })
+        .join('');
+
+      const row = document.createElement('div');
+      row.className = 'modal-item-row';
+      row.innerHTML = `
+        <div class="modal-item-icon"><span class="emoji-item-icon">🧺</span></div>
+        <div class="modal-item-info">
+          <div class="modal-item-title">${col.name}</div>
+          <div class="modal-item-sub" style="font-size:13px;">${itemsHtml}</div>
+          <div class="modal-item-sub">Награда: <b>+${col.rewardCoins} 🪙 · +${col.rewardXp} XP · +${col.rewardFertilizer} 🧪</b></div>
+        </div>
+        <div class="modal-actions"></div>
+      `;
+      const btn = document.createElement('button');
+      btn.className = ready ? 'pill-btn green' : 'pill-btn orange';
+      btn.disabled = !ready;
+      btn.textContent = ready ? 'Обменять!' : 'Соберите все';
+      btn.addEventListener('click', () => {
+        const res = game.exchangeCollection(col.id);
+        if (res.ok) showToast(`Коллекция «${col.name}» обменена! +${col.rewardCoins} 🪙`);
+      });
+      row.querySelector('.modal-actions').appendChild(btn);
+      els.modalBody.appendChild(row);
+    }
     return;
   }
 
@@ -760,6 +822,33 @@ function renderActiveModal() {
   }
 
   if (activeModalType === 'quests') {
+    const sq = game.getCurrentStoryQuest();
+    if (sq) {
+      const sqProg = Math.min(sq.target, game.state.stats?.[sq.stat] || 0);
+      const sqReady = game.isStoryQuestReady();
+      const sqRow = document.createElement('div');
+      sqRow.className = 'modal-item-row';
+      sqRow.style.borderColor = '#e29d4c';
+      sqRow.innerHTML = `
+        <div class="modal-item-icon"><span class="emoji-item-icon">📜</span></div>
+        <div class="modal-item-info">
+          <div class="modal-item-title">Поручение: ${sq.title} (${sqProg}/${sq.target})</div>
+          <div class="modal-item-sub">${sq.desc} · +${sq.rewardCoins} 🪙 · +${sq.rewardXp} XP${sq.rewardFertilizer ? ' · +1 🧪' : ''}</div>
+        </div>
+        <div class="modal-actions"></div>
+      `;
+      const sqBtn = document.createElement('button');
+      sqBtn.className = sqReady ? 'pill-btn green' : 'pill-btn orange';
+      sqBtn.disabled = !sqReady;
+      sqBtn.textContent = sqReady ? 'Забрать' : `${sqProg}/${sq.target}`;
+      sqBtn.addEventListener('click', () => {
+        const res = game.claimStoryQuest();
+        if (res.ok) showToast(`Поручение выполнено! +${sq.rewardCoins} 🪙`);
+      });
+      sqRow.querySelector('.modal-actions').appendChild(sqBtn);
+      els.modalBody.appendChild(sqRow);
+    }
+
     const canStreak = game.canClaimDailyStreak();
     const curStreak = game.state.streak.count || 0;
     const streakRow = document.createElement('div');
@@ -882,6 +971,41 @@ function renderActiveModal() {
       });
     }
     els.modalBody.appendChild(upgBtn);
+    return;
+  }
+
+  if (activeModalType === 'collections') {
+    for (const col of COLLECTIONS) {
+      const ready = game.canExchangeCollection(col.id);
+      const itemsHtml = col.items
+        .map((item) => {
+          const cnt = game.state.collections?.[item.id] || 0;
+          return `<span style="opacity:${cnt > 0 ? 1 : 0.45};margin-right:6px;">${item.icon}×${cnt}</span>`;
+        })
+        .join('');
+
+      const row = document.createElement('div');
+      row.className = 'modal-item-row';
+      row.innerHTML = `
+        <div class="modal-item-icon"><span class="emoji-item-icon">🧺</span></div>
+        <div class="modal-item-info">
+          <div class="modal-item-title">${col.name}</div>
+          <div class="modal-item-sub" style="font-size:13px;">${itemsHtml}</div>
+          <div class="modal-item-sub">Награда: <b>+${col.rewardCoins} 🪙 · +${col.rewardXp} XP · +${col.rewardFertilizer} 🧪</b></div>
+        </div>
+        <div class="modal-actions"></div>
+      `;
+      const btn = document.createElement('button');
+      btn.className = ready ? 'pill-btn green' : 'pill-btn orange';
+      btn.disabled = !ready;
+      btn.textContent = ready ? 'Обменять!' : 'Соберите все';
+      btn.addEventListener('click', () => {
+        const res = game.exchangeCollection(col.id);
+        if (res.ok) showToast(`Коллекция «${col.name}» обменена! +${col.rewardCoins} 🪙`);
+      });
+      row.querySelector('.modal-actions').appendChild(btn);
+      els.modalBody.appendChild(row);
+    }
     return;
   }
 
@@ -1031,6 +1155,41 @@ function renderActiveModal() {
     return;
   }
 
+  if (activeModalType === 'collections') {
+    for (const col of COLLECTIONS) {
+      const ready = game.canExchangeCollection(col.id);
+      const itemsHtml = col.items
+        .map((item) => {
+          const cnt = game.state.collections?.[item.id] || 0;
+          return `<span style="opacity:${cnt > 0 ? 1 : 0.45};margin-right:6px;">${item.icon}×${cnt}</span>`;
+        })
+        .join('');
+
+      const row = document.createElement('div');
+      row.className = 'modal-item-row';
+      row.innerHTML = `
+        <div class="modal-item-icon"><span class="emoji-item-icon">🧺</span></div>
+        <div class="modal-item-info">
+          <div class="modal-item-title">${col.name}</div>
+          <div class="modal-item-sub" style="font-size:13px;">${itemsHtml}</div>
+          <div class="modal-item-sub">Награда: <b>+${col.rewardCoins} 🪙 · +${col.rewardXp} XP · +${col.rewardFertilizer} 🧪</b></div>
+        </div>
+        <div class="modal-actions"></div>
+      `;
+      const btn = document.createElement('button');
+      btn.className = ready ? 'pill-btn green' : 'pill-btn orange';
+      btn.disabled = !ready;
+      btn.textContent = ready ? 'Обменять!' : 'Соберите все';
+      btn.addEventListener('click', () => {
+        const res = game.exchangeCollection(col.id);
+        if (res.ok) showToast(`Коллекция «${col.name}» обменена! +${col.rewardCoins} 🪙`);
+      });
+      row.querySelector('.modal-actions').appendChild(btn);
+      els.modalBody.appendChild(row);
+    }
+    return;
+  }
+
   if (activeModalType === 'invite') {
     const claimed = Boolean(game.state.friendInviteClaimed);
     const tgUserId = window.Telegram?.WebApp?.initDataUnsafe?.user?.id || '';
@@ -1121,6 +1280,7 @@ document.getElementById('btn-sell').addEventListener('click', openSellModal);
 document.getElementById('btn-orders').addEventListener('click', openOrdersModal);
 document.getElementById('btn-quests').addEventListener('click', openQuestsModal);
 document.getElementById('btn-kitchen').addEventListener('click', openKitchenModal);
+document.getElementById('btn-collections').addEventListener('click', openCollectionsModal);
 document.getElementById('btn-leaderboard').addEventListener('click', openLeaderboardModal);
 document.getElementById('btn-invite').addEventListener('click', openInviteModal);
 document.getElementById('btn-sound').addEventListener('click', () => {
@@ -1156,6 +1316,7 @@ document.getElementById('hotspot-chicken').addEventListener('click', (e) => {
     const res = game.collectEggs();
     if (res.ok) {
       spawnFloatingFx('+2 🥚 +15 XP', e.currentTarget);
+      if (res.dropped) showToast(`✨ Найдено: ${res.dropped.icon} ${res.dropped.name}!`);
       showToast('Собраны свежие яйца!');
     }
   } else if (st.status === 'hungry') {

@@ -150,6 +150,43 @@ export const ACHIEVEMENTS = [
   { id: 'landlord', title: 'Большой участок', desc: 'Открыть все 4 грядки', stat: 'plotsUnlocked', target: 4, rewardCoins: 500, rewardXp: 100, rewardFertilizer: 1 },
 ];
 
+export const COLLECTIONS = [
+  {
+    id: 'garden',
+    name: 'Дары сада',
+    rewardCoins: 320,
+    rewardXp: 70,
+    rewardFertilizer: 2,
+    items: [
+      { id: 'clover', name: 'Клевер удачи', icon: '🍀' },
+      { id: 'ladybug', name: 'Божья коровка', icon: '🐞' },
+      { id: 'mushroom', name: 'Лесной гриб', icon: '🍄' },
+      { id: 'honey', name: 'Баночка мёда', icon: '🍯' },
+    ],
+  },
+  {
+    id: 'attic',
+    name: 'Старинный чердак',
+    rewardCoins: 450,
+    rewardXp: 100,
+    rewardFertilizer: 2,
+    items: [
+      { id: 'key', name: 'Золотой ключик', icon: '🔑' },
+      { id: 'compass', name: 'Старый компас', icon: '🧭' },
+      { id: 'amphora', name: 'Глиняный кувшин', icon: '🏺' },
+      { id: 'map', name: 'Карта клада', icon: '📜' },
+    ],
+  },
+];
+
+export const STORY_QUESTS = [
+  { id: 'sq1', title: 'Первые шаги', desc: 'Соберите первый урожай с грядки', stat: 'harvested', target: 3, rewardCoins: 80, rewardXp: 25, rewardFertilizer: 1 },
+  { id: 'sq2', title: 'Сытая курочка', desc: 'Покормите курочку и соберите яйца', stat: 'eggsCollected', target: 2, rewardCoins: 110, rewardXp: 35, rewardFertilizer: 0 },
+  { id: 'sq3', title: 'Свежая выпечка', desc: 'Испеките хлеб на кухне', stat: 'crafted', target: 1, rewardCoins: 150, rewardXp: 45, rewardFertilizer: 1 },
+  { id: 'sq4', title: 'Выгодная сделка', desc: 'Выполните 1 заказ на доске заказов', stat: 'ordersDone', target: 1, rewardCoins: 200, rewardXp: 60, rewardFertilizer: 0 },
+  { id: 'sq5', title: 'Расширение владений', desc: 'Откройте 3-ю грядку в магазине', stat: 'plotsUnlocked', target: 3, rewardCoins: 280, rewardXp: 80, rewardFertilizer: 2 },
+];
+
 export const PLOT_UNLOCK_COSTS = [0, 0, 350, 750];
 
 export const FERTILIZER_PRICE = 30;
