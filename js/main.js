@@ -1,3 +1,4 @@
+import { fetchLeaderboard } from './api.js';
 import {
   ALL_SELLABLE_ORDER,
   CROPS,
@@ -310,6 +311,52 @@ function openBonusModal() {
 
 function openInviteModal() {
   openModal('invite', '🤝 Пригласить друга');
+}
+
+async function openLeaderboardModal() {
+  openModal('leaderboard', '🏆 Топ фермеров');
+  els.modalBody.innerHTML = '<div class="modal-item-row"><div class="modal-item-info"><div class="modal-item-title">Загрузка рейтинга...</div></div></div>';
+  const players = await fetchLeaderboard();
+  if (activeModalType !== 'leaderboard') return;
+  els.modalBody.innerHTML = '';
+
+  if (!players) {
+    els.modalBody.innerHTML = `
+      <div class="modal-item-row">
+        <div class="modal-item-icon"><span class="emoji-item-icon">📡</span></div>
+        <div class="modal-item-info">
+          <div class="modal-item-title">Сервер ещё не настроен</div>
+          <div class="modal-item-sub">Подключите D1 и код из папки <code>worker/</code> в Cloudflare, чтобы заработал общий рейтинг игроков.</div>
+        </div>
+      </div>`;
+    return;
+  }
+
+  if (players.length === 0) {
+    els.modalBody.innerHTML = `
+      <div class="modal-item-row">
+        <div class="modal-item-icon"><span class="emoji-item-icon">🌱</span></div>
+        <div class="modal-item-info">
+          <div class="modal-item-title">Пока никого нет</div>
+          <div class="modal-item-sub">Откройте игру в Telegram, чтобы попасть на 1-е место!</div>
+        </div>
+      </div>`;
+    return;
+  }
+
+  players.forEach((p, idx) => {
+    const medal = idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `#${idx + 1}`;
+    const row = document.createElement('div');
+    row.className = 'modal-item-row';
+    row.innerHTML = `
+      <div class="modal-item-icon"><span class="emoji-item-icon">${medal}</span></div>
+      <div class="modal-item-info">
+        <div class="modal-item-title">${p.name}${p.username ? ` (@${p.username})` : ''}</div>
+        <div class="modal-item-sub">Уровень ${p.level} · 🪙 ${p.coins}</div>
+      </div>
+    `;
+    els.modalBody.appendChild(row);
+  });
 }
 
 function renderActiveModal() {
@@ -767,6 +814,7 @@ document.getElementById('btn-sell').addEventListener('click', openSellModal);
 document.getElementById('btn-orders').addEventListener('click', openOrdersModal);
 document.getElementById('btn-quests').addEventListener('click', openQuestsModal);
 document.getElementById('btn-kitchen').addEventListener('click', openKitchenModal);
+document.getElementById('btn-leaderboard').addEventListener('click', openLeaderboardModal);
 document.getElementById('btn-invite').addEventListener('click', openInviteModal);
 document.getElementById('btn-sound').addEventListener('click', () => {
   const on = game.toggleSound();

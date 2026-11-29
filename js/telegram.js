@@ -1,4 +1,6 @@
-// Telegram Mini App SDK integration with safe browser fallback
+// Telegram Mini App SDK integration with safe browser fallback + server sync
+
+import { syncLoadFromServer, syncSaveToServer } from './api.js';
 
 const STORAGE_KEY = 'moya_ferma_save_v1';
 
@@ -48,7 +50,11 @@ class TelegramBridge {
   }
 
   async loadState() {
-    // Try Telegram CloudStorage first if available, then localStorage
+    // Try backend server first if running inside Telegram with initData
+    const serverState = await syncLoadFromServer();
+    if (serverState) return serverState;
+
+    // Try Telegram CloudStorage next if available, then localStorage
     const cloud = this.tg?.CloudStorage;
     if (cloud && typeof cloud.getItem === 'function') {
       try {
@@ -88,6 +94,12 @@ class TelegramBridge {
         // Ignore
       }
     }
+
+    // Debounced background sync to Cloudflare Worker
+    clearTimeout(this._syncTimer);
+    this._syncTimer = setTimeout(() => {
+      syncSaveToServer(state);
+    }, 800);
   }
 }
 
