@@ -1,4 +1,13 @@
 import {
+  apiBuySeed,
+  apiGetFarmState,
+  apiHarvestCrop,
+  apiPlantCrop,
+  apiSellInventory,
+  apiUnlockPlot,
+  apiWaterCrop,
+} from './api.js?v=20261129b';
+import {
   ACHIEVEMENTS,
   ALL_SELLABLE_ORDER,
   APPLE_COOLDOWN_MS,
@@ -15,6 +24,7 @@ import {
   SHEEP_COOLDOWN_MS,
   STORY_QUESTS,
   WATERING_CAN_PRICE,
+  XP_REWARDS,
   getItemSellPrice,
   xpForLevel,
 } from './crops.js?v=20261129b';
@@ -166,6 +176,41 @@ export class FarmGame {
     this.ensureDailyQuests();
     sound.setEnabled(this.state.soundEnabled !== false);
     this.emit({ type: 'init' });
+
+    // Reconcile core state with authoritative Cloudflare Worker D1 if inside Telegram
+    const serverSnapshot = await apiGetFarmState();
+    if (serverSnapshot) {
+      this.applyServerSnapshot(serverSnapshot);
+      this.emit({ type: 'serverSync' });
+    }
+  }
+
+  applyServerSnapshot(snap) {
+    if (!snap || !snap.ok || !snap.player) return;
+    const offset = snap.serverTime ? Date.now() - snap.serverTime : 0;
+    this.state.level = snap.player.level;
+    this.state.xp = snap.player.xp;
+    this.state.coins = snap.player.coins;
+    this.state.gems = snap.player.gems;
+    this.state.barnCapacity = snap.player.barnCapacity;
+
+    if (Array.isArray(snap.plots) && snap.plots.length > 0) {
+      this.state.plots = snap.plots.map((p) => ({
+        unlocked: p.unlocked,
+        cropId: p.cropId,
+        plantedAt: p.startTime ? p.startTime + offset : 0,
+        durationMs: p.cropId && p.readyTime ? Math.max(0, p.readyTime - p.startTime) : 0,
+        watered: p.watered,
+      }));
+    }
+    if (snap.seeds) {
+      this.state.seeds = { ...this.state.seeds, ...snap.seeds };
+    }
+    if (snap.inventory) {
+      for (const cropId of CROP_ORDER) {
+        this.state.inventory[cropId] = snap.inventory[cropId] || 0;
+      }
+    }
   }
 
   ensureDailyQuests(now = Date.now()) {
@@ -268,6 +313,12 @@ export class FarmGame {
     sound.playCoin();
     telegram.haptic('light');
     this.emit({ type: 'buySeed', cropId, amount, cost });
+    apiBuySeed(cropId, amount).then((snap) => {
+      if (snap?.ok) {
+        this.applyServerSnapshot(snap);
+        this.emit({ type: 'serverSync' });
+      }
+    });
     return { ok: true };
   }
 
@@ -316,11 +367,18 @@ export class FarmGame {
     plot.durationMs = crop.growSeconds * 1000;
     plot.watered = false;
 
+    this.addXp(XP_REWARDS.plant);
     this.incrementQuest('plant', 1);
     if ((this.state.onboardingStep || 0) < 1) this.state.onboardingStep = 1;
     sound.playPlant();
     telegram.haptic('medium');
     this.emit({ type: 'plant', plotIndex, cropId });
+    apiPlantCrop(plotIndex, cropId, buyIfMissing).then((snap) => {
+      if (snap?.ok) {
+        this.applyServerSnapshot(snap);
+        this.emit({ type: 'serverSync' });
+      }
+    });
     return { ok: true };
   }
 
@@ -345,6 +403,12 @@ export class FarmGame {
     sound.playWater();
     telegram.haptic('light');
     this.emit({ type: 'water', plotIndex });
+    apiWaterCrop(plotIndex).then((snap) => {
+      if (snap?.ok) {
+        this.applyServerSnapshot(snap);
+        this.emit({ type: 'serverSync' });
+      }
+    });
     return { ok: true };
   }
 
@@ -378,9 +442,12 @@ export class FarmGame {
 
     const crop = CROPS[plot.cropId];
     const yieldAmount = this.getYieldAmount();
+    if (this.getBarnUsed() + yieldAmount > (this.state.barnCapacity || 60)) {
+      return { ok: false, reason: 'Амбар переполнен! Продайте урожай или расширьте амбар.' };
+    }
     this.state.inventory[crop.id] = (this.state.inventory[crop.id] || 0) + yieldAmount;
     this.state.stats.harvested = (this.state.stats.harvested || 0) + yieldAmount;
-    const leveledUp = this.addXp(crop.xp);
+    const leveledUp = this.addXp(XP_REWARDS.harvest);
     const dropped = this.tryDropCollectionItem(0.35);
     if ((this.state.onboardingStep || 0) < 3) this.state.onboardingStep = 3;
 
@@ -391,8 +458,14 @@ export class FarmGame {
 
     sound.playHarvest();
     telegram.haptic('success');
-    this.emit({ type: 'harvest', items: [{ cropId: crop.id, amount: yieldAmount }], xp: crop.xp, leveledUp, plotIndex, dropped });
-    return { ok: true, yieldAmount, xp: crop.xp, leveledUp, dropped };
+    this.emit({ type: 'harvest', items: [{ cropId: crop.id, amount: yieldAmount }], xp: XP_REWARDS.harvest, leveledUp, plotIndex, dropped });
+    apiHarvestCrop(plotIndex, false).then((snap) => {
+      if (snap?.ok) {
+        this.applyServerSnapshot(snap);
+        this.emit({ type: 'serverSync' });
+      }
+    });
+    return { ok: true, yieldAmount, xp: XP_REWARDS.harvest, leveledUp, dropped };
   }
 
   harvestAll() {
@@ -424,6 +497,12 @@ export class FarmGame {
     sound.playHarvest();
     telegram.haptic('success');
     this.emit({ type: 'harvestAll', items, xp: totalXp, leveledUp });
+    apiHarvestCrop(0, true).then((snap) => {
+      if (snap?.ok) {
+        this.applyServerSnapshot(snap);
+        this.emit({ type: 'serverSync' });
+      }
+    });
     return { ok: true, items, xp: totalXp, leveledUp };
   }
 
@@ -443,6 +522,12 @@ export class FarmGame {
     sound.playCoin();
     telegram.haptic('light');
     this.emit({ type: 'sell', itemId, amount: sellCount, earned });
+    apiSellInventory(itemId, sellCount, false).then((snap) => {
+      if (snap?.ok) {
+        this.applyServerSnapshot(snap);
+        this.emit({ type: 'serverSync' });
+      }
+    });
     return { ok: true, amount: sellCount, earned };
   }
 
@@ -468,6 +553,12 @@ export class FarmGame {
     sound.playCoin();
     telegram.haptic('success');
     this.emit({ type: 'sellAll', totalSold, totalEarned: finalEarned });
+    apiSellInventory(null, 0, true).then((snap) => {
+      if (snap?.ok) {
+        this.applyServerSnapshot(snap);
+        this.emit({ type: 'serverSync' });
+      }
+    });
     return { ok: true, totalSold, totalEarned: finalEarned };
   }
 
@@ -783,6 +874,12 @@ export class FarmGame {
     sound.playLevelUp();
     telegram.haptic('success');
     this.emit({ type: 'unlockPlot', plotCount: this.state.plots.length });
+    apiUnlockPlot().then((snap) => {
+      if (snap?.ok) {
+        this.applyServerSnapshot(snap);
+        this.emit({ type: 'serverSync' });
+      }
+    });
     return { ok: true };
   }
 

@@ -1,69 +1,22 @@
 // Crop, produce, recipe, booster, and quest definitions
+import {
+  CROPS_CONFIG,
+  CROP_ORDER as SHARED_CROP_ORDER,
+  INITIAL_ECONOMY,
+  PLOT_UNLOCK_COSTS as SHARED_PLOT_COSTS,
+  XP_REWARDS,
+  getStageTitle,
+  getXpForLevel,
+} from '../shared/economy.js?v=20261129b';
 
-export const CROPS = {
-  wheat: {
-    id: 'wheat',
-    name: 'Пшеница',
-    seedName: 'Семена пшеницы',
-    growSeconds: 15,
-    seedPrice: 10,
-    sellPrice: 25,
-    xp: 12,
-    unlockLevel: 1,
-    initialHarvest: 0,
-    initialSeeds: 2,
-  },
-  carrot: {
-    id: 'carrot',
-    name: 'Морковь',
-    seedName: 'Семена моркови',
-    growSeconds: 25,
-    seedPrice: 15,
-    sellPrice: 35,
-    xp: 20,
-    unlockLevel: 1,
-    initialHarvest: 12,
-    initialSeeds: 3,
-  },
-  potato: {
-    id: 'potato',
-    name: 'Картофель',
-    seedName: 'Семена картофеля',
-    growSeconds: 45,
-    seedPrice: 25,
-    sellPrice: 60,
-    xp: 35,
-    unlockLevel: 1,
-    initialHarvest: 0,
-    initialSeeds: 1,
-  },
-  corn: {
-    id: 'corn',
-    name: 'Кукуруза',
-    seedName: 'Семена кукурузы',
-    growSeconds: 75,
-    seedPrice: 45,
-    sellPrice: 110,
-    xp: 55,
-    unlockLevel: 2,
-    initialHarvest: 0,
-    initialSeeds: 0,
-  },
-  tomato: {
-    id: 'tomato',
-    name: 'Помидор',
-    seedName: 'Семена томата',
-    growSeconds: 110,
-    seedPrice: 70,
-    sellPrice: 175,
-    xp: 85,
-    unlockLevel: 3,
-    initialHarvest: 0,
-    initialSeeds: 0,
-  },
-};
+export const CROPS = CROPS_CONFIG;
+export const CROP_ORDER = SHARED_CROP_ORDER;
+export const PLOT_UNLOCK_COSTS = SHARED_PLOT_COSTS;
+export { INITIAL_ECONOMY, XP_REWARDS, getStageTitle };
 
-export const CROP_ORDER = ['carrot', 'potato', 'corn', 'tomato', 'wheat'];
+export function xpForLevel(level) {
+  return getXpForLevel(level);
+}
 
 export const EXTRA_ITEMS = {
   apple: { id: 'apple', name: 'Яблоко', sellPrice: 40, icon: '🍎' },
@@ -199,7 +152,7 @@ export const STORY_QUESTS = [
   { id: 'sq5', title: 'Расширение владений', desc: 'Откройте 3-ю грядку в магазине', stat: 'plotsUnlocked', target: 3, rewardCoins: 280, rewardXp: 80, rewardFertilizer: 2 },
 ];
 
-export const PLOT_UNLOCK_COSTS = [0, 0, 300, 650, 1200, 2000];
+export const PLOT_UNLOCK_COSTS_UNUSED = [];
 
 export const FERTILIZER_PRICE = 30;
 export const WATERING_CAN_PRICE = 250;
@@ -208,9 +161,7 @@ export const CHICKEN_COOLDOWN_MS = 30 * 1000;
 export const COW_COOLDOWN_MS = 40 * 1000;
 export const SHEEP_COOLDOWN_MS = 50 * 1000;
 
-export function xpForLevel(level) {
-  return 100 + (level - 1) * 75;
-}
+// xpForLevel imported from shared/economy.js
 
 export function getItemName(id) {
   return CROPS[id]?.name || EXTRA_ITEMS[id]?.name || id;
@@ -300,6 +251,17 @@ export function getCropSvg(cropId, stage = 'mature') {
           <ellipse cx="26" cy="42" rx="5" ry="3" transform="rotate(-35 26 42)" fill="#f2b818" stroke="#8f5d08" stroke-width="1.6"/>
           <ellipse cx="38" cy="42" rx="5" ry="3" transform="rotate(35 38 42)" fill="#f2b818" stroke="#8f5d08" stroke-width="1.6"/>
           <ellipse cx="32" cy="14" rx="3.5" ry="6" fill="#ffe473" stroke="#8f5d08" stroke-width="1.6"/>
+        </svg>`;
+    case 'strawberry':
+      return `
+        <svg viewBox="0 0 64 64" class="crop-svg" aria-hidden="true">
+          <path d="M20 26 C20 20, 44 20, 44 26 C44 40, 36 53, 32 56 C28 53, 20 40, 20 26 Z" fill="#ff3b4e" stroke="#82101d" stroke-width="2.2"/>
+          <path d="M22 22 C26 16, 30 16, 32 21 C34 16, 38 16, 42 22 C37 24, 27 24, 22 22 Z" fill="#4ec325" stroke="#1e570c" stroke-width="1.8"/>
+          <circle cx="27" cy="32" r="1.4" fill="#ffe77a"/>
+          <circle cx="37" cy="32" r="1.4" fill="#ffe77a"/>
+          <circle cx="32" cy="38" r="1.4" fill="#ffe77a"/>
+          <circle cx="28" cy="44" r="1.4" fill="#ffe77a"/>
+          <circle cx="36" cy="44" r="1.4" fill="#ffe77a"/>
         </svg>`;
     default:
       return '';

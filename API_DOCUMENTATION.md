@@ -1,0 +1,22 @@
+# API_DOCUMENTATION.md — API Cloudflare Worker (`small-block-af75`)
+
+Базовый URL: `https://small-block-af75.sevadaivanian.workers.dev`  
+Авторизация: заголовок `X-Telegram-Init-Data` (проверка HMAC-SHA256 через `BOT_TOKEN`).
+
+---
+
+## Публичные маршруты
+- `GET /api/health` — статус сервиса.
+- `GET /api/config` — единая конфигурация экономики (культуры, цены, XP-таблица на 50 уровней, стоимость грядок).
+- `GET /api/leaderboard` — топ-20 игроков по уровню и монетам.
+
+## Защищённые маршруты (требуют `X-Telegram-Init-Data`)
+- `GET /api/farm/state` — возвращает нормализованное состояние игрока, фермы, грядок (с серверным расчётом `status` по UTC) и склада. Автоматически мигрирует старое сохранение из `players.state_json`.
+- `POST /api/crops/buy-seed` — `{ cropId, amount, requestId }` — покупка семян.
+- `POST /api/crops/plant` — `{ plotIndex, cropId, buyIfMissing, requestId }` — посадка культуры (запускает серверный `start_time` и `ready_time`, начисляет `+1 XP`).
+- `POST /api/crops/water` — `{ plotIndex, requestId }` — полив растущей грядки (`×2` ускорение остатка).
+- `POST /api/crops/harvest` — `{ plotIndex, requestId }` — сбор созревшего урожая (проверка `now >= ready_time` и вместимости склада, `+2 XP`).
+- `POST /api/inventory/sell` — `{ itemId, amount, sellAll, requestId }` — продажа урожая со склада по серверным ценам.
+- `POST /api/farm/unlock-plot` — `{ requestId }` — покупка следующей грядки.
+- `GET /api/referrals` — статистика приглашённых друзей.
+- `POST /api/sync` — legacy-синхронизация расширенных полей (животные, заказы, коллекции и т.д.).

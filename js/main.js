@@ -10,6 +10,7 @@ import {
   QUEST_TEMPLATES,
   RECIPES,
   WATERING_CAN_PRICE,
+  XP_REWARDS,
   getCropSvg,
   getItemIconHtml,
   getItemName,
@@ -817,7 +818,7 @@ function renderActiveModal() {
         <div class="modal-item-icon">${getCropSvg(cropId, 'mature')}</div>
         <div class="modal-item-info">
           <div class="modal-item-title">${crop.name}</div>
-          <div class="modal-item-sub">⏱ ${crop.growSeconds}с · ⭐ +${crop.xp} XP · Семян: <b>${seedCount}</b></div>
+          <div class="modal-item-sub">⏱ ${crop.growSeconds}с · ⭐ +${XP_REWARDS.plant}/${XP_REWARDS.harvest} XP · Семян: <b>${seedCount}</b></div>
         </div>
         <div class="modal-actions"></div>
       `;
