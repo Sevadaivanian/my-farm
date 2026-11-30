@@ -1,35 +1,56 @@
-// Layered Isometric Realistic-Fantasy Map Renderer (PixiJS v8 WebGL with Canvas 2D fallback)
+// 7-Layer Classic 2D Painted Fantasy Strategy Map Renderer (Zero diamonds, zero grid checkerboard)
+// Layers: 1. Terrain Base | 2. Ground Details | 3. Rivers & Roads | 4. Forests & Mountains | 5. Map Objects | 6. Heroes | 7. Effects & Fog
 import { FACTIONS } from '../../shared/core/factions.js';
 import { FantasyAtlas } from './fantasy_atlas.js';
+
+const SPRITE_PATHS = {
+  terrain: 'assets/sprites/terrain_meadow.jpg',
+  city: 'assets/sprites/castle.png',
+  hero: 'assets/sprites/hero.png',
+  trees: 'assets/sprites/trees.png',
+  mountain: 'assets/sprites/mountains.png',
+  mine: 'assets/sprites/mine.png',
+  resource: 'assets/sprites/chest.png',
+  shrine: 'assets/sprites/shrine.png',
+  artifact: 'assets/sprites/shrine.png',
+  neutral: 'assets/sprites/mine.png',
+};
+
+function hash2d(x, y) {
+  const n = Math.sin(x * 127.1 + y * 311.7) * 43758.5453123;
+  return n - Math.floor(n);
+}
 
 export class IsoMapRenderer {
   constructor(canvas) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
     this.atlas = new FantasyAtlas();
-    this.pixi = null;
-    this.pixiApp = null;
-    this.pixiTextures = new Map();
+    this.images = {};
+    this.terrainPattern = null;
+    this.onAssetLoaded = null;
     this.camX = 0;
     this.camY = 0;
-    this.zoom = 1.05;
-    this.tileW = 92;
-    this.tileH = 48;
+    this.zoom = 1.0;
+    this.tileW = 86;
+    this.tileH = 44;
     this.layerZ = 0;
     this.viewW = 640;
     this.viewH = 360;
-    this.animPhase = 0;
+    this.preloadAssets();
   }
 
-  async initPixiIfAvailable() {
-    if (this.pixiApp || this._pixiTried) return;
-    this._pixiTried = true;
-    try {
-      const mod = await import('https://cdn.jsdelivr.net/npm/pixi.js@8.6.6/dist/pixi.min.mjs');
-      this.pixi = mod;
-    } catch {
-      // Fallback cleanly to Canvas 2D with identical FantasyAtlas sprites
-      this.pixi = null;
+  preloadAssets() {
+    for (const [key, src] of Object.entries(SPRITE_PATHS)) {
+      const img = new Image();
+      img.onload = () => {
+        this.images[key] = img;
+        if (key === 'terrain') {
+          this.terrainPattern = this.ctx.createPattern(img, 'repeat');
+        }
+        if (this.onAssetLoaded) this.onAssetLoaded();
+      };
+      img.src = src;
     }
   }
 
@@ -37,7 +58,7 @@ export class IsoMapRenderer {
     const rect = this.canvas.parentElement.getBoundingClientRect();
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     this.viewW = Math.max(320, rect.width || window.innerWidth);
-    this.viewH = Math.max(240, rect.height || window.innerHeight);
+    this.viewH = Math.max(220, rect.height || window.innerHeight);
     this.canvas.width = Math.floor(this.viewW * dpr);
     this.canvas.height = Math.floor(this.viewH * dpr);
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -72,7 +93,7 @@ export class IsoMapRenderer {
       const startX = hero.x;
       const startY = hero.y;
       const startTime = performance.now();
-      const duration = 110;
+      const duration = 120;
       const step = (now) => {
         const t = Math.min(1, (now - startTime) / duration);
         hero._animX = startX + (targetX - startX) * t;
@@ -95,73 +116,129 @@ export class IsoMapRenderer {
     const ctx = this.ctx;
     const w = this.viewW;
     const h = this.viewH;
-
-    ctx.clearRect(0, 0, w, h);
-    const skyGrad = ctx.createLinearGradient(0, 0, 0, h);
-    skyGrad.addColorStop(0, '#09111e');
-    skyGrad.addColorStop(1, '#111d2f');
-    ctx.fillStyle = skyGrad;
-    ctx.fillRect(0, 0, w, h);
-
     const grid = state.map.layers[this.layerZ] || state.map.layers[0];
     const visSet = new Set(state.visibleTiles || []);
-    const tw = this.tileW * this.zoom;
-    const th = this.tileH * this.zoom;
-    const hw = tw / 2;
-    const hh = th / 2;
+    const hw = (this.tileW / 2) * this.zoom;
+    const hh = (this.tileH / 2) * this.zoom;
+
+    // --- LAYER 1: Continuous Seamless Painted Terrain Base (NO diamond grid!) ---
+    ctx.save();
+    ctx.fillStyle = this.layerZ === 1 ? '#1a202c' : '#2d4623';
+    ctx.fillRect(0, 0, w, h);
+
+    if (this.terrainPattern && this.layerZ === 0) {
+      ctx.save();
+      ctx.translate(w / 2 - this.camX * this.zoom, h / 2 - this.camY * this.zoom);
+      ctx.scale(this.zoom * 0.65, this.zoom * 0.65);
+      ctx.fillStyle = this.terrainPattern;
+      const pad = 2500;
+      ctx.fillRect(-pad, -pad, pad * 2, pad * 2);
+      ctx.restore();
+    }
+
+    // Soft biome tints (radial organic patches, zero hard edges)
+    const biomeTints = {
+      desert: 'rgba(196, 154, 82, 0.42)',
+      snow: 'rgba(218, 232, 245, 0.55)',
+      swamp: 'rgba(42, 58, 34, 0.48)',
+      volcanic: 'rgba(72, 28, 24, 0.55)',
+      forest: 'rgba(24, 52, 24, 0.24)',
+    };
 
     const visibleProps = [];
+    const roadCoords = [];
+    const waterCoords = [];
 
-    // Pass 1: Seamless painted terrain (no visible table grid)
     for (let y = 0; y < state.map.height; y++) {
       for (let x = 0; x < state.map.width; x++) {
         const { sx, sy } = this.worldToScreen(x, y);
-        if (sx + hw < -40 || sx - hw > w + 40 || sy + th < -40 || sy - th > h + 40) continue;
-
-        const isVis = visSet.has(`${this.layerZ},${x},${y}`);
-        if (!isVis) {
-          ctx.fillStyle = 'rgba(10, 15, 28, 0.92)';
-          ctx.beginPath();
-          ctx.moveTo(sx, sy);
-          ctx.lineTo(sx + hw + 1, sy + hh);
-          ctx.lineTo(sx, sy + th + 1);
-          ctx.lineTo(sx - hw - 1, sy + hh);
-          ctx.closePath();
-          ctx.fill();
-          continue;
-        }
+        if (sx + hw * 2 < -60 || sx - hw * 2 > w + 60 || sy + hh * 2 < -60 || sy - hh * 2 > h + 60) continue;
+        if (!visSet.has(`${this.layerZ},${x},${y}`)) continue;
 
         const tId = grid[y][x];
-        const tileImg = this.atlas.getTerrain(tId, x, y);
-        ctx.drawImage(tileImg, sx - hw - 2, sy - 2, tw + 4, th + 4);
+        const cy = sy + hh;
 
-        // Queue volumetric natural features for depth-sorted pass 2
+        if (biomeTints[tId]) {
+          const g = ctx.createRadialGradient(sx, cy, 4 * this.zoom, sx, cy, hw * 1.4);
+          g.addColorStop(0, biomeTints[tId]);
+          g.addColorStop(1, 'rgba(0,0,0,0)');
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.ellipse(sx, cy, hw * 1.4, hh * 1.4, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // --- LAYER 2: Organic Ground Details ---
+        if (tId === 'plains' && hash2d(x, y) > 0.72) {
+          ctx.fillStyle = 'rgba(20, 42, 16, 0.35)';
+          ctx.beginPath();
+          ctx.ellipse(sx + (hash2d(y, x) - 0.5) * 14 * this.zoom, cy, 3 * this.zoom, 1.5 * this.zoom, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        if (tId === 'road') roadCoords.push({ x, y, sx, cy });
+        if (tId === 'water') waterCoords.push({ x, y, sx, cy });
+
+        // --- LAYER 4: Forests & Mountains (queued for depth sort) ---
         if (tId === 'forest') {
-          const treeType = (x + y) % 2 === 0 ? 'pine' : 'oak';
-          visibleProps.push({ depth: x + y + 0.1, sx, sy: sy + hh, type: treeType, scale: 0.92 });
+          visibleProps.push({ depth: x + y + 0.15, sx, sy: cy, type: 'trees', scale: 0.44 });
         } else if (tId === 'mountain') {
-          visibleProps.push({ depth: x + y + 0.2, sx, sy: sy + hh, type: 'mountain', scale: 1.08 });
+          visibleProps.push({ depth: x + y + 0.25, sx, sy: cy, type: 'mountain', scale: 0.46 });
         }
       }
     }
 
-    // Pass 2: A* Path preview runes (subtle glowing waypoints)
-    for (let i = 0; i < previewPath.length; i++) {
-      const step = previewPath[i];
-      if ((step.z || 0) !== this.layerZ) continue;
-      const { sx, sy } = this.worldToScreen(step.x, step.y);
-      const isLast = i === previewPath.length - 1;
-      ctx.save();
-      ctx.fillStyle = isLast ? 'rgba(251, 191, 36, 0.95)' : 'rgba(253, 224, 71, 0.65)';
-      ctx.shadowColor = '#f59e0b';
-      ctx.shadowBlur = 8;
+    // --- LAYER 3: Organic Rivers & Winding Roads ---
+    for (const wPt of waterCoords) {
+      const g = ctx.createRadialGradient(wPt.sx, wPt.cy, 4 * this.zoom, wPt.sx, wPt.cy, hw * 1.3);
+      g.addColorStop(0, '#0c3b54');
+      g.addColorStop(0.55, '#135c7a');
+      g.addColorStop(0.76, '#2e7d8a');
+      g.addColorStop(0.88, '#7a6c49'); // mossy earthen bank
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = g;
       ctx.beginPath();
-      ctx.arc(sx, sy + hh, (isLast ? 7 : 4) * this.zoom, 0, Math.PI * 2);
+      ctx.ellipse(wPt.sx, wPt.cy, hw * 1.3, hh * 1.3, 0.15, 0, Math.PI * 2);
       ctx.fill();
+
+      // Subtle painted water shimmer lines
+      ctx.strokeStyle = 'rgba(186, 230, 253, 0.28)';
+      ctx.lineWidth = Math.max(1, 1.2 * this.zoom);
+      ctx.beginPath();
+      ctx.moveTo(wPt.sx - 12 * this.zoom, wPt.cy - 2 * this.zoom);
+      ctx.quadraticCurveTo(wPt.sx, wPt.cy - 5 * this.zoom, wPt.sx + 12 * this.zoom, wPt.cy - 1 * this.zoom);
+      ctx.stroke();
+    }
+
+    if (roadCoords.length > 0) {
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      for (const rPt of roadCoords) {
+        for (const [dx, dy] of [[1, 0], [0, 1], [1, 1], [-1, 1]]) {
+          const nx = rPt.x + dx;
+          const ny = rPt.y + dy;
+          if (grid[ny]?.[nx] === 'road') {
+            const nextScr = this.worldToScreen(nx, ny);
+            ctx.strokeStyle = 'rgba(82, 62, 38, 0.55)';
+            ctx.lineWidth = 14 * this.zoom;
+            ctx.beginPath();
+            ctx.moveTo(rPt.sx, rPt.cy);
+            ctx.lineTo(nextScr.sx, nextScr.sy + hh);
+            ctx.stroke();
+            ctx.strokeStyle = 'rgba(145, 118, 78, 0.72)';
+            ctx.lineWidth = 7 * this.zoom;
+            ctx.beginPath();
+            ctx.moveTo(rPt.sx, rPt.cy);
+            ctx.lineTo(nextScr.sx, nextScr.sy + hh);
+            ctx.stroke();
+          }
+        }
+      }
       ctx.restore();
     }
 
-    // Collect interactive map objects into depth-sorted props
+    // --- LAYER 5 & 6: Map Objects & Heroes (Painter's depth sort) ---
     for (const obj of state.map.objects || []) {
       if ((obj.z || 0) !== this.layerZ) continue;
       if (!visSet.has(`${this.layerZ},${obj.x},${obj.y}`)) continue;
@@ -169,52 +246,93 @@ export class IsoMapRenderer {
       const ownerPlayer = obj.ownerSeat !== null && obj.ownerSeat !== undefined
         ? state.players.find((p) => p.seat === obj.ownerSeat)
         : null;
-      const color = FACTIONS[ownerPlayer?.factionId || obj.subtype]?.themeColor || '#dc2626';
+      const color = FACTIONS[ownerPlayer?.factionId || obj.subtype]?.themeColor || '#2563eb';
       visibleProps.push({
         depth: obj.x + obj.y + 0.4,
         sx,
         sy: sy + hh,
         type: obj.type,
         color,
-        scale: obj.type === 'city' ? 1.15 : 0.95,
+        scale: obj.type === 'city' ? 0.54 : obj.type === 'resource' ? 0.34 : 0.42,
       });
     }
 
-    // Collect heroes into depth-sorted props
     for (const hero of state.heroes || []) {
       if ((hero.z || 0) !== this.layerZ) continue;
       const hx = hero._animX ?? hero.x;
       const hy = hero._animY ?? hero.y;
       const { sx, sy } = this.worldToScreen(hx, hy);
-      const color = FACTIONS[hero.factionId]?.themeColor || '#2563eb';
       visibleProps.push({
-        depth: hx + hy + 0.5,
+        depth: hx + hy + 0.55,
         sx,
         sy: sy + hh,
         type: 'hero',
-        color,
         isSelected: hero.id === selectedHeroId,
-        scale: 1.0,
+        scale: 0.44,
       });
     }
 
-    // Depth sort back-to-front (painter's algorithm)
     visibleProps.sort((a, b) => a.depth - b.depth);
 
     for (const p of visibleProps) {
-      const sprite = this.atlas.getObjectSprite(p.type, p.color);
-      const sw = sprite.width * p.scale * this.zoom * 0.85;
-      const sh = sprite.height * p.scale * this.zoom * 0.85;
+      // Soft ground shadow under every sprite
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.34)';
+      ctx.beginPath();
+      ctx.ellipse(p.sx + 4 * this.zoom, p.sy + 4 * this.zoom, 24 * this.zoom, 10 * this.zoom, 0, 0, Math.PI * 2);
+      ctx.fill();
+
       if (p.isSelected) {
         ctx.save();
-        ctx.strokeStyle = 'rgba(251, 191, 36, 0.85)';
+        ctx.strokeStyle = 'rgba(251, 191, 36, 0.9)';
         ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.ellipse(p.sx, p.sy + 4 * this.zoom, 22 * this.zoom, 10 * this.zoom, 0, 0, Math.PI * 2);
+        ctx.ellipse(p.sx, p.sy + 3 * this.zoom, 24 * this.zoom, 11 * this.zoom, 0, 0, Math.PI * 2);
         ctx.stroke();
         ctx.restore();
       }
-      ctx.drawImage(sprite, p.sx - sw / 2, p.sy - sh * 0.82, sw, sh);
+
+      const img = this.images[p.type];
+      if (img) {
+        const sw = img.width * p.scale * this.zoom;
+        const sh = img.height * p.scale * this.zoom;
+        ctx.drawImage(img, p.sx - sw / 2, p.sy - sh * 0.84, sw, sh);
+      }
     }
+
+    // --- LAYER 7: Glowing Path Waypoints & Soft Atmospheric Fog of War ---
+    for (let i = 0; i < previewPath.length; i++) {
+      const step = previewPath[i];
+      if ((step.z || 0) !== this.layerZ) continue;
+      const { sx, sy } = this.worldToScreen(step.x, step.y);
+      const isLast = i === previewPath.length - 1;
+      ctx.save();
+      ctx.fillStyle = isLast ? '#fbbf24' : 'rgba(253, 224, 71, 0.72)';
+      ctx.shadowColor = '#f59e0b';
+      ctx.shadowBlur = 10;
+      ctx.beginPath();
+      ctx.arc(sx, sy + hh, (isLast ? 6.5 : 3.5) * this.zoom, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Soft feathered Fog of War on unexplored tiles (no sharp checkerboard lines!)
+    for (let y = 0; y < state.map.height; y++) {
+      for (let x = 0; x < state.map.width; x++) {
+        if (visSet.has(`${this.layerZ},${x},${y}`)) continue;
+        const { sx, sy } = this.worldToScreen(x, y);
+        if (sx + hw * 2 < -60 || sx - hw * 2 > w + 60 || sy + hh * 2 < -60 || sy - hh * 2 > h + 60) continue;
+        const cy = sy + hh;
+        const fog = ctx.createRadialGradient(sx, cy, hw * 0.4, sx, cy, hw * 1.45);
+        fog.addColorStop(0, 'rgba(6, 9, 17, 0.96)');
+        fog.addColorStop(0.75, 'rgba(6, 9, 17, 0.85)');
+        fog.addColorStop(1, 'rgba(6, 9, 17, 0)');
+        ctx.fillStyle = fog;
+        ctx.beginPath();
+        ctx.ellipse(sx, cy, hw * 1.45, hh * 1.45, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    ctx.restore();
   }
 }

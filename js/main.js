@@ -21,6 +21,12 @@ let busy = false;
 const eventLog = [];
 
 const mapRenderer = new IsoMapRenderer(document.getElementById('map-canvas'));
+mapRenderer.onAssetLoaded = () => {
+  if (matchState && !matchState.activeBattle) {
+    renderBottomPanel();
+    mapRenderer.render(matchState, previewPath, selectedHeroId);
+  }
+};
 const battleRenderer = new HexBattleRenderer(document.getElementById('battle-canvas'));
 
 function pushLog(text) {
@@ -72,8 +78,15 @@ function renderBottomPanel() {
 
   if (hero) {
     const fColor = FACTIONS[hero.factionId]?.themeColor || '#2563eb';
-    const pImg = mapRenderer.atlas.getHeroPortrait(fColor);
-    pCtx.drawImage(pImg, 0, 0, portraitCanvas.width, portraitCanvas.height);
+    if (mapRenderer.images.hero) {
+      const hImg = mapRenderer.images.hero;
+      pCtx.fillStyle = '#0f172a';
+      pCtx.fillRect(0, 0, portraitCanvas.width, portraitCanvas.height);
+      pCtx.drawImage(hImg, hImg.width * 0.15, 0, hImg.width * 0.7, hImg.height * 0.65, 0, 0, portraitCanvas.width, portraitCanvas.height);
+    } else {
+      const pImg = mapRenderer.atlas.getHeroPortrait(fColor);
+      pCtx.drawImage(pImg, 0, 0, portraitCanvas.width, portraitCanvas.height);
+    }
     document.getElementById('pc-hero-name').textContent = `${hero.name} (${hero.level})`;
     const movePct = Math.max(0, Math.min(100, Math.round((hero.movePoints / Math.max(1, hero.maxMovePoints)) * 100)));
     const manaPct = Math.max(0, Math.min(100, Math.round((hero.mana / Math.max(1, hero.maxMana)) * 100)));
@@ -590,4 +603,12 @@ window.addEventListener('resize', () => {
   }
   await corApi.authenticate();
   await initLobby();
+  if (new URLSearchParams(window.location.search).get('autostart') === '1') {
+    const res = await corApi.createGame({ mode: 'single', scenarioId: 'border_skirmish', factionId: 'asterion', difficulty: 'normal' });
+    if (res.ok && res.state) {
+      matchState = res.state;
+      selectedHeroId = null;
+      renderMatch();
+    }
+  }
 })();
