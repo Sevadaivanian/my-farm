@@ -69,23 +69,54 @@
       </div>
     </section>
 
-    <!-- Screen: Adventure Map -->
+    <!-- Screen: Adventure Map (Classic PC Strategy Layout) -->
     <section id="screen-map" class="screen">
-      <canvas id="map-canvas"></canvas>
-      <div class="map-controls-top">
-        <button id="btn-zoom-in" class="btn-float" title="Приблизить">＋</button>
-        <button id="btn-zoom-out" class="btn-float" title="Отдалить">－</button>
-        <button id="btn-layer-toggle" class="btn-float" title="Уровень карты">⇕</button>
+      <div class="map-stage">
+        <canvas id="map-canvas"></canvas>
+        <div class="map-controls-top">
+          <button id="btn-zoom-in" class="btn-float" title="Приблизить">＋</button>
+          <button id="btn-zoom-out" class="btn-float" title="Отдалить">－</button>
+          <button id="btn-layer-toggle" class="btn-float" title="Уровень карты">⇕</button>
+        </div>
+        <div id="map-tile-banner" class="tile-banner hidden">
+          <div id="tile-banner-text"></div>
+          <button id="btn-confirm-move" class="btn-primary btn-sm">Идти</button>
+        </div>
+        <div id="event-log-drawer" class="drawer hidden">
+          <div class="drawer-head">
+            <strong>Журнал событий</strong>
+            <button id="btn-close-log" class="btn-icon">✕</button>
+          </div>
+          <div id="event-log-list" class="list-stack"></div>
+        </div>
+        <div id="map-spellbook-drawer" class="drawer hidden">
+          <div class="drawer-head">
+            <strong>Книга заклинаний героя</strong>
+            <button id="btn-close-map-spells" class="btn-icon">✕</button>
+          </div>
+          <div id="map-spell-list" class="list-stack"></div>
+        </div>
       </div>
-      <div id="map-tile-banner" class="tile-banner hidden">
-        <div id="tile-banner-text"></div>
-        <button id="btn-confirm-move" class="btn-primary btn-sm">Идти</button>
-      </div>
-      <nav class="bottom-bar">
-        <button id="btn-open-hero" class="nav-btn"><span>Герой</span></button>
-        <button id="btn-open-city" class="nav-btn"><span>Город</span></button>
-        <button id="btn-end-turn" class="nav-btn nav-accent"><span>Конец хода</span></button>
-      </nav>
+
+      <!-- Bottom Horizontal Strategy Command Bar -->
+      <footer id="map-bottom-panel" class="pc-bottom-bar">
+        <div class="pc-hero-box" id="pc-hero-box">
+          <canvas id="hero-portrait-canvas" width="56" height="56"></canvas>
+          <div class="pc-hero-meta">
+            <div id="pc-hero-name" class="pc-hero-name">Герой</div>
+            <div class="micro-bar"><span id="hero-move-bar"></span></div>
+            <div class="micro-bar mana"><span id="hero-mana-bar"></span></div>
+          </div>
+        </div>
+        <div id="bottom-army-strip" class="pc-army-strip"></div>
+        <div class="pc-actions">
+          <button id="btn-open-hero" class="pc-cmd-btn">Герой</button>
+          <button id="btn-open-city" class="pc-cmd-btn">Город</button>
+          <button id="btn-open-spellbook" class="pc-cmd-btn">Книга</button>
+          <button id="btn-open-log" class="pc-cmd-btn">Журнал</button>
+          <button id="btn-end-turn" class="pc-cmd-btn pc-end-turn">Конец хода</button>
+        </div>
+      </footer>
     </section>
 
     <!-- Screen: Tactical Hex Battle -->

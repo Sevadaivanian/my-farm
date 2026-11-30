@@ -476,4 +476,81 @@ export class FantasyAtlas {
     if (type === 'neutral') return this.getCanvas('neutral', () => createNeutralCampSprite());
     return this.getCanvas('shrine', () => createShrineSprite());
   }
+
+  getHeroPortrait(color = '#2563eb') {
+    return this.getCanvas(`portrait_${color}`, () => {
+      const c = makeCanvas(56, 56);
+      const ctx = c.getContext('2d');
+      const bg = ctx.createLinearGradient(0, 0, 56, 56);
+      bg.addColorStop(0, '#1e293b');
+      bg.addColorStop(1, '#0f172a');
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, 56, 56);
+
+      // Cloak & shoulders
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.moveTo(6, 56);
+      ctx.quadraticCurveTo(28, 34, 50, 56);
+      ctx.closePath();
+      ctx.fill();
+
+      // Gorget & steel pauldron
+      ctx.fillStyle = '#94a3b8';
+      ctx.fillRect(18, 36, 20, 14);
+      ctx.fillStyle = '#cbd5e1';
+      ctx.beginPath();
+      ctx.arc(28, 24, 11, 0, Math.PI * 2);
+      ctx.fill();
+      // Visor slit
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(21, 22, 14, 3);
+      // Crest plume
+      ctx.fillStyle = '#f59e0b';
+      ctx.beginPath();
+      ctx.ellipse(28, 11, 7, 4, 0, 0, Math.PI * 2);
+      ctx.fill();
+      return c;
+    });
+  }
+
+  getCreatureThumb(tier = 1, color = '#3b82f6') {
+    return this.getCanvas(`cthumb_${tier}_${color}`, () => {
+      const c = makeCanvas(38, 34);
+      const ctx = c.getContext('2d');
+      const g = ctx.createRadialGradient(19, 17, 2, 19, 17, 20);
+      g.addColorStop(0, color);
+      g.addColorStop(1, '#0f172a');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 38, 34);
+
+      // Stylized unit silhouette by tier (1-2 infantry/archer, 3-5 cavalry/beast, 6-7 elite/dragon)
+      ctx.fillStyle = '#e2e8f0';
+      if (tier <= 2) {
+        ctx.beginPath();
+        ctx.arc(19, 12, 5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillRect(14, 18, 10, 12);
+      } else if (tier <= 5) {
+        ctx.beginPath();
+        ctx.moveTo(19, 6);
+        ctx.lineTo(29, 26);
+        ctx.lineTo(9, 26);
+        ctx.closePath();
+        ctx.fill();
+      } else {
+        // Winged elite crest
+        ctx.fillStyle = '#fbbf24';
+        ctx.beginPath();
+        ctx.moveTo(19, 6);
+        ctx.lineTo(33, 14);
+        ctx.lineTo(25, 28);
+        ctx.lineTo(13, 28);
+        ctx.lineTo(5, 14);
+        ctx.closePath();
+        ctx.fill();
+      }
+      return c;
+    });
+  }
 }

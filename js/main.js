@@ -18,9 +18,16 @@ let previewPath = [];
 let activeCityTab = 'build';
 let selectedSpellId = null;
 let busy = false;
+const eventLog = [];
 
 const mapRenderer = new IsoMapRenderer(document.getElementById('map-canvas'));
 const battleRenderer = new HexBattleRenderer(document.getElementById('battle-canvas'));
+
+function pushLog(text) {
+  const day = matchState?.day || 1;
+  eventLog.unshift(`[День ${day}] ${text}`);
+  if (eventLog.length > 40) eventLog.pop();
+}
 
 function toast(msg) {
   const box = document.getElementById('toast-box');
@@ -41,15 +48,65 @@ function renderHud() {
   if (!matchState) return;
   const res = matchState.resources || {};
   document.getElementById('res-strip').innerHTML = RESOURCE_IDS.map(
-    (r) => `<span class="res-chip">${RESOURCES[r].icon} ${res[r] ?? 0}</span>`
+    (r) => `<span class="res-chip"><span style="color:${RESOURCES[r].color}">${RESOURCES[r].name.slice(0, 3)}.</span> ${res[r] ?? 0}</span>`
   ).join('');
-  document.getElementById('hud-day').textContent = `День ${matchState.day}`;
+  const d = matchState.day || 1;
+  const month = Math.floor((d - 1) / 28) + 1;
+  const week = Math.floor(((d - 1) % 28) / 7) + 1;
+  const dayOfWeek = ((d - 1) % 7) + 1;
+  document.getElementById('hud-day').textContent = `М${month} Н${week} Д${dayOfWeek}`;
   const isMyTurn = matchState.currentTurnSeat === matchState.mySeat;
   const badge = document.getElementById('hud-turn-badge');
   badge.textContent = matchState.status === 'finished'
     ? (matchState.winnerSeat === matchState.mySeat ? 'Победа!' : 'Поражение')
     : (isMyTurn ? 'Ваш ход' : 'Ход соперника');
   badge.className = `turn-badge ${isMyTurn ? '' : 'wait'}`;
+}
+
+function renderBottomPanel() {
+  if (!matchState) return;
+  const hero = matchState.heroes.find((h) => h.id === selectedHeroId) || matchState.heroes.find((h) => h.ownerSeat === matchState.mySeat);
+  const portraitCanvas = document.getElementById('hero-portrait-canvas');
+  const pCtx = portraitCanvas.getContext('2d');
+  pCtx.clearRect(0, 0, portraitCanvas.width, portraitCanvas.height);
+
+  if (hero) {
+    const fColor = FACTIONS[hero.factionId]?.themeColor || '#2563eb';
+    const pImg = mapRenderer.atlas.getHeroPortrait(fColor);
+    pCtx.drawImage(pImg, 0, 0, portraitCanvas.width, portraitCanvas.height);
+    document.getElementById('pc-hero-name').textContent = `${hero.name} (${hero.level})`;
+    const movePct = Math.max(0, Math.min(100, Math.round((hero.movePoints / Math.max(1, hero.maxMovePoints)) * 100)));
+    const manaPct = Math.max(0, Math.min(100, Math.round((hero.mana / Math.max(1, hero.maxMana)) * 100)));
+    document.getElementById('hero-move-bar').style.width = `${movePct}%`;
+    document.getElementById('hero-mana-bar').style.width = `${manaPct}%`;
+  } else {
+    document.getElementById('pc-hero-name').textContent = 'Нет героя';
+    document.getElementById('hero-move-bar').style.width = '0%';
+    document.getElementById('hero-mana-bar').style.width = '0%';
+  }
+
+  const armyEl = document.getElementById('bottom-army-strip');
+  armyEl.innerHTML = '';
+  for (let i = 0; i < 7; i++) {
+    const slot = document.createElement('div');
+    slot.className = 'army-slot';
+    const stack = hero?.army?.[i];
+    if (stack && stack.count > 0) {
+      const c = CREATURES[stack.creatureId];
+      const cImg = mapRenderer.atlas.getCreatureThumb(c?.tier || 1, FACTIONS[c?.factionId]?.themeColor || '#3b82f6');
+      const cv = document.createElement('canvas');
+      cv.width = 38;
+      cv.height = 34;
+      cv.getContext('2d').drawImage(cImg, 0, 0);
+      slot.appendChild(cv);
+      const cnt = document.createElement('span');
+      cnt.className = 'slot-cnt';
+      cnt.textContent = String(stack.count);
+      slot.appendChild(cnt);
+      slot.title = `${c?.name || stack.creatureId}: ${stack.count}`;
+    }
+    armyEl.appendChild(slot);
+  }
 }
 
 function renderMatch() {
@@ -69,6 +126,7 @@ function renderMatch() {
       mapRenderer.centerOn(myHero.x, myHero.y);
     }
   }
+  renderBottomPanel();
   mapRenderer.render(matchState, previewPath, selectedHeroId);
 }
 
@@ -259,16 +317,39 @@ async function initLobby() {
   }
 }
 
-// --- Map Touch / Pointer Controls ---
+// --- Map Touch / Pointer Controls (1-finger pan + 2-finger pinch-to-zoom) ---
 const mapCanvas = document.getElementById('map-canvas');
+const activePointers = new Map();
 let dragStart = null;
 let didPan = false;
+let pinchStartDist = null;
+let pinchStartZoom = 1.0;
 
 mapCanvas.addEventListener('pointerdown', (e) => {
-  dragStart = { x: e.clientX, y: e.clientY, camX: mapRenderer.camX, camY: mapRenderer.camY };
-  didPan = false;
+  activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (activePointers.size === 1) {
+    dragStart = { x: e.clientX, y: e.clientY, camX: mapRenderer.camX, camY: mapRenderer.camY };
+    didPan = false;
+    pinchStartDist = null;
+  } else if (activePointers.size === 2) {
+    const pts = Array.from(activePointers.values());
+    pinchStartDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+    pinchStartZoom = mapRenderer.zoom;
+    dragStart = null;
+    didPan = true;
+  }
 });
 mapCanvas.addEventListener('pointermove', (e) => {
+  if (activePointers.has(e.pointerId)) {
+    activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  }
+  if (activePointers.size === 2 && pinchStartDist) {
+    const pts = Array.from(activePointers.values());
+    const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+    mapRenderer.zoom = Math.max(0.55, Math.min(2.2, pinchStartZoom * (dist / pinchStartDist)));
+    mapRenderer.render(matchState, previewPath, selectedHeroId);
+    return;
+  }
   if (!dragStart) return;
   const dx = e.clientX - dragStart.x;
   const dy = e.clientY - dragStart.y;
@@ -286,7 +367,9 @@ mapCanvas.addEventListener('wheel', (e) => {
   mapRenderer.render(matchState, previewPath, selectedHeroId);
 }, { passive: false });
 
-mapCanvas.addEventListener('pointerup', (e) => {
+const handlePointerEnd = (e) => {
+  activePointers.delete(e.pointerId);
+  if (activePointers.size < 2) pinchStartDist = null;
   if (!dragStart) return;
   const wasPan = didPan;
   dragStart = null;
@@ -303,10 +386,12 @@ mapCanvas.addEventListener('pointerup', (e) => {
     return toast('Путь недоступен');
   }
   previewPath = found.path;
-  document.getElementById('tile-banner-text').textContent = `Клетка (${tile.x}, ${tile.y}) • Стоимость хода: ${found.totalCost}`;
+  document.getElementById('tile-banner-text').textContent = `Клетка (${tile.x}, ${tile.y}) • Ход: ${found.totalCost}`;
   document.getElementById('map-tile-banner').classList.remove('hidden');
   mapRenderer.render(matchState, previewPath, selectedHeroId);
-});
+};
+mapCanvas.addEventListener('pointerup', handlePointerEnd);
+mapCanvas.addEventListener('pointercancel', (e) => { activePointers.delete(e.pointerId); dragStart = null; pinchStartDist = null; });
 
 // --- Battle Canvas Tap ---
 document.getElementById('battle-canvas').addEventListener('pointerup', async (e) => {
@@ -368,12 +453,25 @@ document.getElementById('btn-join-game').onclick = async () => {
 document.getElementById('btn-confirm-move').onclick = async () => {
   if (!previewPath.length || !selectedHeroId || busy) return;
   busy = true;
-  const res = await corApi.moveHero(matchState.gameId, selectedHeroId, previewPath);
+  const hero = matchState.heroes.find((h) => h.id === selectedHeroId);
+  const pathCopy = [...previewPath];
+  const res = await corApi.moveHero(matchState.gameId, selectedHeroId, pathCopy);
+  if (!res.ok) {
+    busy = false;
+    return toast(res.error);
+  }
+  if (hero) {
+    for (const step of pathCopy.slice(0, 6)) {
+      await mapRenderer.animateHeroStep(hero, step.x, step.y, matchState, previewPath, selectedHeroId);
+      hero.x = step.x;
+      hero.y = step.y;
+    }
+  }
   busy = false;
-  if (!res.ok) return toast(res.error);
   previewPath = [];
   document.getElementById('map-tile-banner').classList.add('hidden');
   matchState = res.state;
+  pushLog(`Герой переместился на (${matchState.heroes.find((h) => h.id === selectedHeroId)?.x ?? '?'}, ${matchState.heroes.find((h) => h.id === selectedHeroId)?.y ?? '?'})`);
   renderMatch();
 };
 
@@ -385,8 +483,39 @@ document.getElementById('btn-end-turn').onclick = async () => {
   if (!res.ok) return toast(res.error);
   previewPath = [];
   matchState = res.state;
+  pushLog('Ход завершён, начат новый день');
   renderMatch();
 };
+
+document.getElementById('pc-hero-box').onclick = () => {
+  const hero = matchState?.heroes?.find((h) => h.id === selectedHeroId);
+  if (hero) {
+    mapRenderer.centerOn(hero.x, hero.y);
+    mapRenderer.render(matchState, previewPath, selectedHeroId);
+  }
+};
+
+document.getElementById('btn-open-log').onclick = () => {
+  const drawer = document.getElementById('event-log-drawer');
+  document.getElementById('event-log-list').innerHTML = eventLog.length
+    ? eventLog.map((e) => `<div class="item-row"><small>${e}</small></div>`).join('')
+    : '<small>Событий пока нет</small>';
+  drawer.classList.remove('hidden');
+};
+document.getElementById('btn-close-log').onclick = () => document.getElementById('event-log-drawer').classList.add('hidden');
+
+document.getElementById('btn-open-spellbook').onclick = () => {
+  const drawer = document.getElementById('map-spellbook-drawer');
+  const hero = matchState?.heroes?.find((h) => h.id === selectedHeroId);
+  const spells = (hero?.spells || ['magic_arrow']).map((id) => SPELLS[id]).filter(Boolean);
+  document.getElementById('map-spell-list').innerHTML = spells.map((s) => `
+    <div class="item-row">
+      <div class="item-info"><strong>${s.name}</strong><small>Мана: ${s.manaCost} • ${s.desc}</small></div>
+    </div>
+  `).join('');
+  drawer.classList.remove('hidden');
+};
+document.getElementById('btn-close-map-spells').onclick = () => document.getElementById('map-spellbook-drawer').classList.add('hidden');
 
 document.getElementById('btn-zoom-in').onclick = () => {
   mapRenderer.zoom = Math.min(2.0, mapRenderer.zoom + 0.2);

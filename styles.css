@@ -194,70 +194,192 @@ select, input {
   touch-action: none;
 }
 
+.map-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
 .map-controls-top {
   position: absolute;
-  top: 10px;
-  left: 10px;
+  top: 8px;
+  left: 8px;
   display: flex;
   flex-direction: column;
   gap: 6px;
 }
 .btn-float {
-  width: 40px;
-  height: 40px;
-  border-radius: 10px;
-  border: 1px solid rgba(245, 158, 11, 0.35);
-  background: rgba(15, 23, 42, 0.88);
-  color: var(--text);
-  font-size: 16px;
+  width: 36px;
+  height: 36px;
+  border-radius: 6px;
+  border: 1px solid rgba(217, 119, 6, 0.55);
+  background: rgba(15, 20, 32, 0.9);
+  color: #fde68a;
+  font-size: 15px;
   font-weight: 700;
 }
 
 .tile-banner {
   position: absolute;
-  bottom: 12px;
+  bottom: 10px;
   left: 50%;
   transform: translateX(-50%);
-  max-width: 72%;
-  background: rgba(15, 23, 42, 0.94);
-  border: 1px solid var(--gold);
-  border-radius: 10px;
-  padding: 8px 12px;
+  max-width: 78%;
+  background: rgba(15, 20, 32, 0.94);
+  border: 1px solid #d97706;
+  border-radius: 8px;
+  padding: 6px 12px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  font-size: 13px;
+  font-size: 12px;
 }
 
-.bottom-bar {
-  position: absolute;
-  bottom: 0;
-  left: 0;
-  right: 0;
-  height: 58px;
-  background: rgba(11, 15, 25, 0.92);
-  border-top: 1px solid var(--border);
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
+/* Classic PC-Strategy Horizontal Bottom Command Bar */
+.pc-bottom-bar {
+  height: 62px;
+  background: linear-gradient(180deg, #1b2232, #0f1420);
+  border-top: 2px solid #926c35;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 8px;
+  z-index: 25;
+}
+
+.pc-hero-box {
+  display: flex;
+  align-items: center;
   gap: 6px;
-  padding: 6px 8px;
+  background: rgba(10, 14, 23, 0.85);
+  border: 1px solid #6b4f26;
+  border-radius: 6px;
+  padding: 3px 6px 3px 3px;
+  min-width: 128px;
 }
 
-@media (orientation: landscape) {
-  .bottom-bar {
-    top: 10px;
-    bottom: 10px;
-    left: auto;
-    right: 10px;
-    width: 82px;
+#hero-portrait-canvas {
+  width: 46px;
+  height: 46px;
+  border-radius: 4px;
+  border: 1px solid #b48a46;
+  flex-shrink: 0;
+}
+
+.pc-hero-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 68px;
+}
+
+.pc-hero-name {
+  font-size: 11px;
+  font-weight: 700;
+  color: #fde68a;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 84px;
+}
+
+.micro-bar {
+  height: 5px;
+  background: #0b0f19;
+  border: 1px solid #334155;
+  border-radius: 3px;
+  overflow: hidden;
+}
+.micro-bar span {
+  display: block;
+  height: 100%;
+  background: #22c55e;
+  width: 100%;
+}
+.micro-bar.mana span {
+  background: #38bdf8;
+}
+
+.pc-army-strip {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(34px, 42px));
+  gap: 4px;
+  flex: 1;
+  justify-content: center;
+}
+
+.army-slot {
+  height: 48px;
+  background: #0c111d;
+  border: 1px solid #594425;
+  border-radius: 4px;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+.army-slot canvas {
+  width: 100%;
+  height: 100%;
+}
+.army-slot .slot-cnt {
+  position: absolute;
+  bottom: 1px;
+  right: 2px;
+  background: rgba(0, 0, 0, 0.78);
+  color: #fef08a;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 0 3px;
+  border-radius: 3px;
+}
+
+.pc-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.pc-cmd-btn {
+  height: 46px;
+  padding: 0 9px;
+  border-radius: 5px;
+  border: 1px solid #8a6632;
+  background: linear-gradient(180deg, #273248, #171e2e);
+  color: #f1f5f9;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.pc-end-turn {
+  background: linear-gradient(180deg, #b45309, #78350f);
+  border-color: #f59e0b;
+  color: #fef3c7;
+}
+
+@media (orientation: portrait) {
+  .pc-bottom-bar {
+    flex-wrap: wrap;
     height: auto;
-    border-top: none;
-    border: 1px solid rgba(245, 158, 11, 0.25);
-    border-radius: 12px;
-    grid-template-columns: 1fr;
-    grid-template-rows: repeat(3, 1fr);
     padding: 6px;
+  }
+  .pc-army-strip {
+    order: 3;
+    flex-basis: 100%;
+    grid-template-columns: repeat(7, 1fr);
+  }
+  .pc-actions {
+    flex: 1;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+  }
+  .pc-cmd-btn {
+    height: 36px;
+    padding: 0 7px;
   }
 }
 .nav-btn {

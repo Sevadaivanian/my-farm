@@ -67,6 +67,28 @@ export class IsoMapRenderer {
     this.camY = (wx + wy) * (this.tileH / 2);
   }
 
+  animateHeroStep(hero, targetX, targetY, state, previewPath, selectedHeroId) {
+    return new Promise((resolve) => {
+      const startX = hero.x;
+      const startY = hero.y;
+      const startTime = performance.now();
+      const duration = 110;
+      const step = (now) => {
+        const t = Math.min(1, (now - startTime) / duration);
+        hero._animX = startX + (targetX - startX) * t;
+        hero._animY = startY + (targetY - startY) * t;
+        this.render(state, previewPath, selectedHeroId);
+        if (t < 1) requestAnimationFrame(step);
+        else {
+          delete hero._animX;
+          delete hero._animY;
+          resolve();
+        }
+      };
+      requestAnimationFrame(step);
+    });
+  }
+
   render(state, previewPath = [], selectedHeroId = null) {
     if (!state?.map) return;
     if (!this.viewW || this.canvas.width === 0) this.resize();
@@ -161,10 +183,12 @@ export class IsoMapRenderer {
     // Collect heroes into depth-sorted props
     for (const hero of state.heroes || []) {
       if ((hero.z || 0) !== this.layerZ) continue;
-      const { sx, sy } = this.worldToScreen(hero.x, hero.y);
+      const hx = hero._animX ?? hero.x;
+      const hy = hero._animY ?? hero.y;
+      const { sx, sy } = this.worldToScreen(hx, hy);
       const color = FACTIONS[hero.factionId]?.themeColor || '#2563eb';
       visibleProps.push({
-        depth: hero.x + hero.y + 0.5,
+        depth: hx + hy + 0.5,
         sx,
         sy: sy + hh,
         type: 'hero',
