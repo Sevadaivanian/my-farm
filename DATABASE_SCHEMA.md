@@ -1,26 +1,44 @@
-# DATABASE SCHEMA — TRADE EMPIRE (Cloudflare D1)
+# DATABASE SCHEMA — CROWN OF REALMS (Cloudflare D1)
 
-Миграция: [worker/migrations/0009_trade_empire.sql](worker/migrations/0009_trade_empire.sql).
+Миграция: `worker/migrations/0010_crown_of_realms.sql` (аддитивная, не затрагивает таблицы прошлых версий).
 
-## Принцип сохранности данных
+## 1. Пользователи и сессии
+- `users` (`id`, `telegram_id` UNIQUE, `username`, `display_name`, `created_at`, `last_seen_at`)
+- `user_sessions` (`token_hash` PK, `user_id` FK, `expires_at`, `created_at`)
 
-Миграция **строго аддитивная**: все существующие таблицы и записи старой игры остаются нетронутыми. TRADE EMPIRE использует изолированное пространство имён с префиксом `te_`.
+## 2. Статические игровые справочники (версионированные/сидируемые)
+- `factions` (`id` PK, `name`, `theme_color`, `lore`, `hero_class_1`, `hero_class_2`)
+- `creatures` (`id` PK, `faction_id`, `tier`, `is_upgraded`, `name`, `attack`, `defense`, `hp`, `min_dmg`, `max_dmg`, `speed`, `initiative`, `growth`, `cost_gold`, `special_res`, `special_cost`, `shots`, `asset_key`, `description`)
+- `creature_abilities` (`id` PK, `creature_id`, `ability_key`, `name`, `params_json`)
+- `buildings` (`id` PK, `faction_id`, `name`, `category`, `cost_json`, `requires_json`, `effect_json`, `asset_key`)
+- `resources` (`id` PK, `name`, `base_rate`)
+- `spells` (`id` PK, `school`, `level`, `name`, `mana_cost`, `target_type`, `area`, `effect_json`)
+- `artifacts` (`id` PK, `slot`, `rarity`, `name`, `bonus_json`, `combo_id`, `asset_key`)
+- `scenarios` (`id` PK, `title`, `size`, `max_players`, `victory_type`, `config_json`)
+- `campaigns` (`id` PK, `title`, `description`, `missions_json`)
 
-## Таблицы (16)
+## 3. Состояние партий и игровых сущностей
+- `games` (`id` PK, `mode`, `scenario_id`, `map_id`, `status`, `current_day`, `current_turn_seat`, `version`, `winner_seat`, `created_at`, `updated_at`)
+- `game_players` (`id` PK, `game_id`, `seat`, `user_id`, `is_ai`, `ai_difficulty`, `faction_id`, `status`, `eliminated_at`)
+- `maps` (`id` PK, `name`, `width`, `height`, `has_underground`, `seed`, `generator_version`)
+- `map_tiles` (`map_id`, `z`, `y`, `row_data_blob`) — компактное хранение строк карты (по 1 строке на `(map_id, z, y)` вместо миллионов строк в D1)
+- `map_objects` (`id` PK, `map_id`, `z`, `x`, `y`, `object_type`, `subtype`, `owner_seat`, `payload_json`)
+- `cities` (`id` PK, `game_id`, `map_object_id`, `faction_id`, `owner_seat`, `name`, `built_today`, `fort_level`, `mage_guild_level`)
+- `city_buildings` (`city_id`, `building_id`, `built_at_day`, PRIMARY KEY `(city_id, building_id)`)
+- `player_resources` (`game_id`, `seat`, `gold`, `wood`, `iron`, `stone`, `mercury`, `crystals`, `aether`, PRIMARY KEY `(game_id, seat)`)
+- `heroes` (`id` PK, `game_id`, `owner_seat`, `template_id`, `name`, `hero_class`, `level`, `xp`, `attack`, `defense`, `spell_power`, `knowledge`, `mana`, `max_mana`, `move_points`, `max_move_points`, `x`, `y`, `z`, `specialty_json`)
+- `hero_skills` (`hero_id`, `skill_id`, `rank`, PRIMARY KEY `(hero_id, skill_id)`)
+- `armies` (`id` PK, `game_id`, `owner_type`, `owner_id`)
+- `army_stacks` (`army_id`, `slot`, `creature_id`, `count`, PRIMARY KEY `(army_id, slot)`)
+- `game_state` (`game_id` PK, `version`, `state_json`, `checksum`, `updated_at`)
+- `game_events` (`id` PK, `game_id`, `version`, `actor_seat`, `event_type`, `payload_json`, `request_id`, `created_at`)
+- `game_turns` (`id` PK, `game_id`, `day`, `seat`, `started_at`, `ended_at`)
+- `achievements` (`user_id`, `achievement_id`, `unlocked_at`, PRIMARY KEY `(user_id, achievement_id)`)
 
-1. `te_players` — профиль игрока (`telegram_id` PK, `name`, `username`, `level`, `xp`, `coins`, `gems`, `warehouse_capacity`, `transport_slots`, `total_turnover`, `contracts_done`, `title`, `created_at`, `updated_at`).
-2. `te_inventory` — остатки ресурсов (`player_id`, `item_id`, `quantity`, UNIQUE `(player_id, item_id)`).
-3. `te_enterprises` — построенные предприятия и их уровни (`player_id`, `enterprise_id`, `level`, `unlocked`).
-4. `te_production_queue` — активные и завершённые производственные циклы (`id`, `player_id`, `enterprise_id`, `recipe_id`, `output_id`, `output_amount`, `started_at`, `completes_at`, `status`).
-5. `te_territories` — открытые территории поселения (`player_id`, `zone_id`, `unlocked_at`).
-6. `te_contracts` — персональные торговые контракты (`id`, `player_id`, `tier`, `client_name`, `requirements_json`, `reward_coins`, `reward_xp`, `reward_gems`, `expires_at`, `status`, `created_at`).
-7. `te_trade_routes` — активные караваны на торговых маршрутах (`id`, `player_id`, `route_id`, `item_id`, `amount`, `expected_coins`, `xp_reward`, `started_at`, `completes_at`, `status`).
-8. `te_stats` — накопительная статистика для заданий (`player_id`, `planks_produced`, `goods_sold`, `contracts_done`, `routes_done`, `buildings_count`, `regional_contributed`).
-9. `te_tasks_claimed` — учёт полученных наград за задания (`player_id`, `task_id`, `claimed_at`).
-10. `te_friends` — социальные связи / приглашения (`player_id`, `friend_id`, `created_at`).
-11. `te_alliances` — союзы предпринимателей (`id`, `name`, `owner_id`, `level`, `total_contrib`, `created_at`).
-12. `te_alliance_members` — участники союзов и их личный вклад (`alliance_id`, `player_id`, `role`, `contribution`, `joined_at`).
-13. `te_regional_projects` — глобальные региональные мегапроекты (`id`, `title`, `description`, `target_amount`, `current_amount`, `reward_text`, `status`, `created_at`).
-14. `te_regional_contributions` — журнал вкладов игроков в региональные проекты (`id`, `project_id`, `player_id`, `item_id`, `amount`, `created_at`).
-15. `te_transactions` — аудит экономических операций и защита от повторного выполнения по `request_id` (`id`, `player_id`, `action_type`, `currency`, `amount`, `balance_after`, `meta_json`, `request_id`, `created_at`).
-16. `te_rate_limits` — серверный счётчик запросов в минутном окне (`player_id`, `window_start`, `request_count`).
+## 4. Индексы
+- `idx_games_status` на `games(status, updated_at)`
+- `idx_game_players_user` на `game_players(user_id, game_id)`
+- `idx_game_events_game_ver` на `game_events(game_id, version)`
+- `idx_game_events_req` на `game_events(game_id, request_id)`
+- `idx_heroes_game_seat` на `heroes(game_id, owner_seat)`
+- `idx_cities_game_seat` на `cities(game_id, owner_seat)`

@@ -3,99 +3,140 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>TRADE EMPIRE — Экономическая стратегия</title>
+  <title>Crown of Realms</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@700;800;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=te1" />
+  <link rel="stylesheet" href="styles.css?v=cor1" />
 </head>
 <body>
-  <div id="app" class="te-shell">
-    <!-- Top Resource HUD -->
-    <header class="te-hud">
-      <div class="te-brand">
-        <div class="te-logo">TE</div>
-        <div class="te-lvl-box">
-          <div class="te-lvl-top" id="hud-level">Ур. 1 · Основатель</div>
-          <div class="te-xp-track">
-            <div class="te-xp-fill" id="hud-xp-fill" style="width: 0%"></div>
-            <span class="te-xp-txt" id="hud-xp-txt">0 / 80 XP</span>
-          </div>
-        </div>
-      </div>
-      <div class="te-currencies">
-        <div class="te-curr-pill">
-          <span class="curr-dot gold"></span>
-          <span id="hud-coins">1200</span>
-        </div>
-        <div class="te-curr-pill gem">
-          <span class="curr-dot cyan"></span>
-          <span id="hud-gems">10</span>
-        </div>
+  <div id="app">
+    <!-- Top Resource & Turn HUD -->
+    <header id="top-hud" class="top-hud hidden">
+      <div class="res-strip" id="res-strip"></div>
+      <div class="turn-strip">
+        <span id="hud-day">День 1</span>
+        <span id="hud-turn-badge" class="turn-badge">Ваш ход</span>
+        <button id="btn-menu-open" class="btn-icon" aria-label="Меню">☰</button>
       </div>
     </header>
 
-    <!-- Main Content Stage -->
-    <main class="te-stage">
-      <!-- 1. EMPIRE TAB -->
-      <section class="te-tab is-active" id="tab-empire">
-        <div class="iso-map-card">
-          <svg id="settlement-svg" viewBox="0 0 360 210" class="settlement-svg" aria-label="Карта поселения"></svg>
+    <!-- Screen: Main Menu / Lobby -->
+    <section id="screen-lobby" class="screen active">
+      <div class="lobby-hero">
+        <div class="crown-emblem">👑</div>
+        <h1>CROWN OF REALMS</h1>
+        <p class="subtitle">Пошаговая фэнтезийная стратегия</p>
+      </div>
+
+      <div class="card">
+        <h2>Новая партия</h2>
+        <label class="field-label">Сценарий
+          <select id="sel-scenario"></select>
+        </label>
+        <label class="field-label">Фракция
+          <select id="sel-faction"></select>
+        </label>
+        <div id="faction-preview" class="faction-preview"></div>
+        <div class="row-2">
+          <label class="field-label">Режим
+            <select id="sel-mode">
+              <option value="single">Одиночная (против ИИ)</option>
+              <option value="multiplayer">Мультиплеер (до 8 игроков)</option>
+            </select>
+          </label>
+          <label class="field-label">Сложность ИИ
+            <select id="sel-difficulty">
+              <option value="easy">Лёгкий</option>
+              <option value="normal" selected>Нормальный</option>
+              <option value="hard">Сложный</option>
+              <option value="expert">Экспертный</option>
+            </select>
+          </label>
         </div>
-        <div id="empire-summary" class="te-scroll"></div>
-      </section>
+        <button id="btn-create-game" class="btn-primary">Начать игру</button>
+      </div>
 
-      <!-- 2. PRODUCTION TAB -->
-      <section class="te-tab" id="tab-production">
-        <div id="production-list" class="te-scroll"></div>
-      </section>
+      <div class="card">
+        <h2>Присоединиться к комнате</h2>
+        <div class="row-join">
+          <input id="inp-join-id" type="text" placeholder="Код партии (cor_...)" />
+          <button id="btn-join-game" class="btn-secondary">Войти</button>
+        </div>
+      </div>
 
-      <!-- 3. MARKET & WAREHOUSE TAB -->
-      <section class="te-tab" id="tab-market">
-        <div id="market-list" class="te-scroll"></div>
-      </section>
+      <div class="card">
+        <h2>Сохранённые партии</h2>
+        <div id="saved-games-list" class="list-stack"></div>
+      </div>
+    </section>
 
-      <!-- 4. TRADE ROUTES & TERRITORIES TAB -->
-      <section class="te-tab" id="tab-trade">
-        <div id="trade-list" class="te-scroll"></div>
-      </section>
+    <!-- Screen: Adventure Map -->
+    <section id="screen-map" class="screen">
+      <canvas id="map-canvas"></canvas>
+      <div class="map-controls-top">
+        <button id="btn-zoom-in" class="btn-float">＋</button>
+        <button id="btn-zoom-out" class="btn-float">－</button>
+        <button id="btn-layer-toggle" class="btn-float">⛏️</button>
+      </div>
+      <div id="map-tile-banner" class="tile-banner hidden">
+        <div id="tile-banner-text"></div>
+        <button id="btn-confirm-move" class="btn-primary btn-sm">Идти</button>
+      </div>
+      <nav class="bottom-bar">
+        <button id="btn-open-hero" class="nav-btn">🛡️<span>Герой</span></button>
+        <button id="btn-open-city" class="nav-btn">🏰<span>Город</span></button>
+        <button id="btn-end-turn" class="nav-btn nav-accent">⏳<span>Конец хода</span></button>
+      </nav>
+    </section>
 
-      <!-- 5. ALLIANCE, PROFILE & RANKINGS TAB -->
-      <section class="te-tab" id="tab-alliance">
-        <div id="alliance-list" class="te-scroll"></div>
-      </section>
-    </main>
+    <!-- Screen: Tactical Hex Battle -->
+    <section id="screen-battle" class="screen">
+      <div class="battle-header">
+        <span id="battle-round">Раунд 1</span>
+        <span id="battle-active-unit">Ход отряда</span>
+      </div>
+      <canvas id="battle-canvas"></canvas>
+      <div id="battle-log" class="battle-log"></div>
+      <div class="battle-actions">
+        <button id="btn-battle-wait" class="btn-secondary">⏳ Ждать</button>
+        <button id="btn-battle-defend" class="btn-secondary">🛡️ Защита</button>
+        <button id="btn-battle-spell" class="btn-primary">✨ Магия</button>
+      </div>
+      <div id="spell-drawer" class="drawer hidden">
+        <div class="drawer-head">
+          <strong>Книга заклинаний</strong>
+          <button id="btn-close-spells" class="btn-icon">✕</button>
+        </div>
+        <div id="battle-spell-list" class="list-stack"></div>
+      </div>
+    </section>
 
-    <!-- Bottom 5-Tab Navigation -->
-    <nav class="te-nav" aria-label="Навигация">
-      <button class="te-nav-btn is-active" data-tab="empire" type="button">
-        <svg viewBox="0 0 24 24" class="nav-svg"><path d="M3 10L12 3l9 7v10a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1V10z" fill="currentColor"/></svg>
-        <span>Империя</span>
-      </button>
-      <button class="te-nav-btn" data-tab="production" type="button">
-        <svg viewBox="0 0 24 24" class="nav-svg"><path d="M2 21V9l6 4V9l6 4V9l8 5v7H2z" fill="currentColor"/></svg>
-        <span>Производство</span>
-        <span class="te-dot" id="dot-prod" hidden></span>
-      </button>
-      <button class="te-nav-btn" data-tab="market" type="button">
-        <svg viewBox="0 0 24 24" class="nav-svg"><path d="M3 3h18v4H3V3zm1 6h16l-1.5 11h-13L4 9z" fill="currentColor"/></svg>
-        <span>Рынок</span>
-      </button>
-      <button class="te-nav-btn" data-tab="trade" type="button">
-        <svg viewBox="0 0 24 24" class="nav-svg"><path d="M3 17l3-9h12l3 9H3zm2 2h14v2H5v-2z" fill="currentColor"/></svg>
-        <span>Торговля</span>
-        <span class="te-dot" id="dot-trade" hidden></span>
-      </button>
-      <button class="te-nav-btn" data-tab="alliance" type="button">
-        <svg viewBox="0 0 24 24" class="nav-svg"><path d="M12 2l3 6 6 .9-4.5 4.4 1 6.2L12 16.5l-5.5 3 1-6.2L3 8.9 9 8l3-6z" fill="currentColor"/></svg>
-        <span>Союз</span>
-      </button>
-    </nav>
+    <!-- Screen: City Management -->
+    <section id="screen-city" class="screen modal-screen">
+      <div class="modal-head">
+        <h2 id="city-title">Город</h2>
+        <button id="btn-close-city" class="btn-icon">✕</button>
+      </div>
+      <div class="sub-tabs">
+        <button class="sub-tab active" data-city-tab="build">Строительство</button>
+        <button class="sub-tab" data-city-tab="army">Армия</button>
+        <button class="sub-tab" data-city-tab="market">Рынок</button>
+      </div>
+      <div id="city-tab-content" class="scroll-body"></div>
+    </section>
 
-    <div id="te-toast-box" class="te-toast-box" aria-live="polite"></div>
+    <!-- Screen: Hero Sheet -->
+    <section id="screen-hero" class="screen modal-screen">
+      <div class="modal-head">
+        <h2 id="hero-title">Герой</h2>
+        <button id="btn-close-hero" class="btn-icon">✕</button>
+      </div>
+      <div id="hero-sheet-content" class="scroll-body"></div>
+    </section>
+
+    <!-- Toast -->
+    <div id="toast-box" class="toast-box"></div>
   </div>
 
-  <script type="module" src="js/main.js?v=te1"></script>
+  <script type="module" src="js/main.js?v=cor1"></script>
 </body>
 </html>
