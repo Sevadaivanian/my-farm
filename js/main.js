@@ -279,6 +279,13 @@ mapCanvas.addEventListener('pointermove', (e) => {
     mapRenderer.render(matchState, previewPath, selectedHeroId);
   }
 });
+mapCanvas.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  const delta = e.deltaY < 0 ? 0.12 : -0.12;
+  mapRenderer.zoom = Math.max(0.55, Math.min(2.2, mapRenderer.zoom + delta));
+  mapRenderer.render(matchState, previewPath, selectedHeroId);
+}, { passive: false });
+
 mapCanvas.addEventListener('pointerup', (e) => {
   if (!dragStart) return;
   const wasPan = didPan;
